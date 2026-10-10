@@ -4,8 +4,8 @@ export default withNuxt(
   {
     name: "file-manager/project-rules",
     rules: {
-      "curly": ["error", "all"],
-      "eqeqeq": ["error", "always", { null: "ignore" }],
+      curly: ["error", "all"],
+      eqeqeq: ["error", "always", { null: "ignore" }],
       "no-console": ["warn", { allow: ["warn", "error"] }],
       "no-debugger": "error",
       "no-duplicate-imports": "error",
