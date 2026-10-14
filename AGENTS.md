@@ -13,6 +13,7 @@
 Use the existing Auth module as the reference for new domains. Prefer cohesive domain modules over mixing unrelated code.
 
 Frontend:
+
 - `app/modules/<domain>/api/index.ts` — named HTTP request functions.
 - `app/modules/<domain>/components/` — domain Vue components and forms.
 - `app/modules/<domain>/pages/` — domain page implementations.
@@ -23,6 +24,7 @@ Frontend:
 - `app/lib/api/index.ts` — shared `$fetch` HTTP client. Keep domain requests in their domain API module.
 
 Backend:
+
 - `server/api/<domain>/*.get.ts`, `*.post.ts`, etc. — thin Nitro HTTP adapters: validate input, invoke services, manage session, translate domain errors into appropriate HTTP responses.
 - `server/modules/<domain>/<domain>.service.ts` — business logic; must not depend on H3 events, HTTP response objects or Vue.
 - `server/modules/<domain>/<domain>.repository.ts` — Drizzle database access. Do not embed SQL or direct DB queries in Vue components or API handlers.
