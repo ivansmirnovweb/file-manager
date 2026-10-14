@@ -40,13 +40,13 @@ export const signInUser = async (data: SignInInput) => {
   const user = await findUserByEmail(data.email);
 
   if (!user) {
-    throw new Error("Неверный email или пароль");
+    throw new InvalidCredentialsError();
   }
 
   const passwordHash = user.passwordHash;
   const isValidPassword = await verifyUserPassword(passwordHash, data.password);
 
-  if (!user || !isValidPassword) {
+  if (!isValidPassword) {
     throw new InvalidCredentialsError();
   }
 

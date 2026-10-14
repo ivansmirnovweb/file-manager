@@ -5,15 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1791636000000,
+      "when": 1792003718434,
       "tag": "0000_initial",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1791998038460,
-      "tag": "0001_small_earthquake",
       "breakpoints": true
     }
   ]
