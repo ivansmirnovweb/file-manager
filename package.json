@@ -44,6 +44,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.143",
     "@nuxt/eslint": "^1.17.0",
     "@playwright/test": "^1.64.0",
     "@types/jest": "^29.5.14",

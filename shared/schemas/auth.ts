@@ -1,13 +1,15 @@
 import { z } from "zod";
 
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+
 export const signInSchema = z.object({
-  email: z.email().max(254),
+  email: emailSchema,
   password: z.string().min(12).max(128),
 });
 export type SignInInput = z.infer<typeof signInSchema>;
 
 export const signUpSchema = z.object({
-  email: z.email().max(254),
+  email: emailSchema,
   password: z.string().min(12).max(128),
 });
 export type SignUpInput = z.infer<typeof signUpSchema>;
