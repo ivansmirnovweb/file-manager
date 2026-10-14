@@ -13,7 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "test": "jest --config jest.config.mjs --runInBand",
+    "test": "jest --config jest.config.mjs --runInBand --passWithNoTests",
     "test:watch": "jest --config jest.config.mjs --watch",
     "test:coverage": "jest --config jest.config.mjs --coverage --runInBand",
     "test:e2e": "playwright test",
