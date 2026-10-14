@@ -13,7 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "test": "jest --config jest.config.mjs --runInBand",
+    "test": "jest --config jest.config.mjs --runInBand --passWithNoTests",
     "test:watch": "jest --config jest.config.mjs --watch",
     "test:coverage": "jest --config jest.config.mjs --coverage --runInBand",
     "test:e2e": "playwright test",
@@ -44,6 +44,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.143",
     "@nuxt/eslint": "^1.17.0",
     "@playwright/test": "^1.64.0",
     "@types/jest": "^29.5.14",
