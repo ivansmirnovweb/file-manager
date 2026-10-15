@@ -8,6 +8,13 @@
       "when": 1792003718434,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792053016264,
+      "tag": "0001_curly_red_hulk",
+      "breakpoints": true
     }
   ]
 }

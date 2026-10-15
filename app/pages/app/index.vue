@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import DrivesPage from "@/modules/drives/pages/DrivesPage.vue";
+
 definePageMeta({
   layout: "workspace",
+  title: "Мои диски",
 });
 </script>
 
 <template>
-  <div>Мои диски</div>
+  <DrivesPage />
 </template>

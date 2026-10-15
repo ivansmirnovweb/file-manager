@@ -1,9 +1,9 @@
 import type { SignInInput, SignUpInput } from "#shared/schemas/auth";
-import { isUniqueEmailError } from "./lib/isUniqueEmailError";
 
 import { createUser, findUserByEmail } from "./auth.repository";
-import { hashUserPassword } from "./lib/hashUserPassword";
-import { verifyUserPassword } from "./lib/verifyUserPassword";
+import { isUniqueEmailError } from "./helpers/isUniqueEmailError";
+import { hashUserPassword } from "./helpers/hashUserPassword";
+import { verifyUserPassword } from "./helpers/verifyUserPassword";
 
 export class EmailAlreadyExistsError extends Error {
   constructor() {
