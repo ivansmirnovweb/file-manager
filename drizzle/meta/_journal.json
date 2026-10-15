@@ -15,6 +15,13 @@
       "when": 1792053016264,
       "tag": "0001_curly_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792064674882,
+      "tag": "0002_brave_morlocks",
+      "breakpoints": true
     }
   ]
 }

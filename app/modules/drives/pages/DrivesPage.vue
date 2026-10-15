@@ -62,7 +62,7 @@ const onDelete = (drive: Drive) => {
       </UButton>
     </div>
 
-    <UCard v-else-if="!drives.length">
+    <UCard v-else-if="!drives?.length">
       <div class="flex flex-col items-center gap-3 py-8 text-center">
         <UIcon name="i-lucide-hard-drive" class="size-10 text-muted" />
         <h2 class="text-lg font-medium">Пока нет дисков</h2>

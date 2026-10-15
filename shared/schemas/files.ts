@@ -1,0 +1,67 @@
+import { z } from "zod";
+
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
+export const MAX_ENTRIES = 1000;
+export const MAX_DEPTH = 32;
+
+export const fileNameSchema = z
+  .string()
+  .min(1, "Укажи имя")
+  .refine(
+    (name) =>
+      new TextEncoder().encode(name).length <= 255 &&
+      !/[<>:"/\\|?*]/u.test(name) &&
+      !Array.from(name).some(
+        (character) =>
+          character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+      ) &&
+      !/[. ]$/u.test(name) &&
+      name.trim() === name &&
+      name !== "." &&
+      name !== ".." &&
+      !/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(name),
+    "Недопустимое имя файла или папки",
+  );
+export const directoryQuerySchema = z.object({ parentId: z.uuid().optional() });
+const textContentSchema = z
+  .string()
+  .refine(
+    (content) => new TextEncoder().encode(content).length <= MAX_TEXT_BYTES,
+    "Содержимое превышает 1 МиБ",
+  );
+export const createFileSchema = z
+  .discriminatedUnion("kind", [
+    z.object({
+      parentId: z.uuid().optional(),
+      name: fileNameSchema,
+      kind: z.literal("directory"),
+      content: z.undefined().optional(),
+    }),
+    z.object({
+      parentId: z.uuid().optional(),
+      name: fileNameSchema,
+      kind: z.enum(["txt", "json", "xml"]),
+      content: textContentSchema,
+    }),
+  ])
+  .refine(
+    (value) =>
+      value.kind === "directory" ||
+      value.name.toLowerCase().endsWith(`.${value.kind}`),
+    {
+      message: "Расширение должно соответствовать типу файла",
+      path: ["name"],
+    },
+  );
+export const archiveFileSchema = z.object({
+  name: fileNameSchema.refine(
+    (name) => name.toLowerCase().endsWith(".zip"),
+    "Укажи расширение .zip",
+  ),
+});
+export const extractFileSchema = z.object({ name: fileNameSchema });
+export type CreateFileInput = z.infer<typeof createFileSchema>;
+export type ArchiveFileInput = z.infer<typeof archiveFileSchema>;
+export type ExtractFileInput = z.infer<typeof extractFileSchema>;

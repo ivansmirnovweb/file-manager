@@ -64,7 +64,7 @@ const activeDriveId = computed<string | undefined>(() => {
         </UButton>
       </div>
 
-      <p v-else-if="!drives.length" class="px-3 py-2 text-sm text-muted">
+      <p v-else-if="!drives?.length" class="px-3 py-2 text-sm text-muted">
         Нет дисков
       </p>
 

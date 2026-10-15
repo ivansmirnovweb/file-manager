@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CreateDriveInput } from "#shared/schemas/drives";
 import type { Drive } from "#shared/types/drives";
 
@@ -9,12 +10,12 @@ import {
 } from "./drives.repository";
 import {
   createDriveDirectory,
-  getDriveUsedBytes,
   moveDriveToTrash,
   removeTrashedDrive,
-  restoreDriveFromTrash,
 } from "./drives.storage";
 import { isUniqueDriveNameError } from "./helpers/isUniqueDriveNameError";
+import { getMetadataUsedBytes } from "../files/files.repository";
+import { withDriveLock } from "./drives.queue";
 
 type DriveRecord = Awaited<ReturnType<typeof createDriveRecord>>;
 
@@ -45,7 +46,7 @@ export const listUserDrives = async (ownerId: string): Promise<Drive[]> => {
 
   return Promise.all(
     records.map(async (drive) => {
-      const usedBytes = await getDriveUsedBytes(ownerId, drive.id);
+      const usedBytes = await getMetadataUsedBytes(drive.id);
 
       return toDrive(drive, usedBytes);
     }),
@@ -57,21 +58,16 @@ export const createUserDrive = async (
   data: CreateDriveInput,
 ): Promise<Drive> => {
   let drive: DriveRecord;
+  const id = randomUUID();
+  await createDriveDirectory(ownerId, id);
 
   try {
-    drive = await createDriveRecord(ownerId, data.name);
+    drive = await createDriveRecord(ownerId, data.name, id);
   } catch (error) {
     if (isUniqueDriveNameError(error)) {
       throw new DriveAlreadyExistsError();
     }
 
-    throw error;
-  }
-
-  try {
-    await createDriveDirectory(ownerId, drive.id);
-  } catch (error) {
-    await deleteDriveRecord(drive.id, ownerId);
     throw error;
   }
 
@@ -81,30 +77,23 @@ export const createUserDrive = async (
 export const deleteUserDrive = async (
   id: string,
   ownerId: string,
-): Promise<void> => {
-  const drive = await findDriveById(id, ownerId);
+): Promise<void> =>
+  withDriveLock(id, async () => {
+    const drive = await findDriveById(id, ownerId);
 
-  if (!drive) {
-    throw new DriveNotFoundError();
-  }
+    if (!drive) {
+      throw new DriveNotFoundError();
+    }
 
-  const trashPath = await moveDriveToTrash(ownerId, drive.id);
-
-  try {
+    // Commit first: a crash or ambiguous COMMIT must never hide an accessible drive.
     const deleted = await deleteDriveRecord(id, ownerId);
-
     if (!deleted) {
       throw new DriveNotFoundError();
     }
-  } catch (error) {
-    if (trashPath !== undefined) {
-      await restoreDriveFromTrash(ownerId, drive.id, trashPath);
+    try {
+      const trashPath = await moveDriveToTrash(ownerId, drive.id);
+      await removeTrashedDrive(trashPath);
+    } catch {
+      console.warn("Deferred storage cleanup for a deleted drive");
     }
-
-    throw error;
-  }
-
-  if (trashPath !== undefined) {
-    await removeTrashedDrive(trashPath);
-  }
-};
+  });
