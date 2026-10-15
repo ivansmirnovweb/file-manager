@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import type { Drive } from "#shared/types/drives";
+
+import CreateDriveModal from "../components/CreateDriveModal.vue";
+import DeleteDriveModal from "../components/DeleteDriveModal.vue";
+import DriveCard from "../components/DriveCard.vue";
+import { useDrives } from "../composables/useDrives";
+
+const { data: drives, status, error, refresh } = useDrives();
+const isCreateOpen = ref<boolean>(false);
+const isDeleteOpen = ref<boolean>(false);
+const selectedDrive = ref<Drive | undefined>(undefined);
+
+const onDelete = (drive: Drive) => {
+  selectedDrive.value = drive;
+  isDeleteOpen.value = true;
+};
+</script>
+
+<template>
+  <section class="space-y-4" aria-label="Мои диски">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-sm text-muted">Виртуальные диски и свободное место</p>
+      <UButton icon="i-lucide-plus" @click="isCreateOpen = true">
+        Создать диск
+      </UButton>
+    </div>
+
+    <p
+      v-if="status === 'pending' || status === 'idle'"
+      role="status"
+      class="text-sm text-muted"
+    >
+      Загрузка дисков...
+    </p>
+
+    <div v-else-if="error" class="space-y-3">
+      <UAlert
+        color="error"
+        title="Не удалось загрузить диски"
+        description="Попробуй загрузить список снова."
+      />
+      <UButton color="neutral" variant="outline" @click="refresh()">
+        Повторить
+      </UButton>
+    </div>
+
+    <UCard v-else-if="!drives.length">
+      <div class="flex flex-col items-center gap-3 py-8 text-center">
+        <UIcon name="i-lucide-hard-drive" class="size-10 text-muted" />
+        <h2 class="text-lg font-medium">Пока нет дисков</h2>
+        <p class="text-sm text-muted">
+          Создай первый диск, чтобы выделить место для файлов.
+        </p>
+      </div>
+    </UCard>
+
+    <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+      <DriveCard
+        v-for="drive in drives"
+        :key="drive.id"
+        :drive="drive"
+        @delete="onDelete"
+      />
+    </div>
+
+    <CreateDriveModal v-model:open="isCreateOpen" />
+    <DeleteDriveModal
+      v-if="selectedDrive"
+      v-model:open="isDeleteOpen"
+      :drive="selectedDrive"
+    />
+  </section>
+</template>

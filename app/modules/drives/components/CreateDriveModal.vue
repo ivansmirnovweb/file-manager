@@ -6,7 +6,7 @@ import {
   type CreateDriveInput,
 } from "#shared/schemas/drives";
 
-import { postDrive } from "../api";
+import { DRIVES_QUERY_KEY, postDrive } from "../api";
 
 const isOpen = defineModel<boolean>("open", {
   required: true,
@@ -31,7 +31,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateDriveInput>) => {
     await postDrive(event.data);
 
     isOpen.value = false;
-    await refreshNuxtData("drives");
+    await refreshNuxtData(DRIVES_QUERY_KEY);
   } catch {
     errorMessage.value = "Не удалось создать диск. Попробуй снова.";
   } finally {

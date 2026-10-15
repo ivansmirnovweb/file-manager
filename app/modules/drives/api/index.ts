@@ -5,8 +5,6 @@ import { httpClient } from "@/lib/api";
 
 export const DRIVES_QUERY_KEY = "drives";
 
-export const getDrives = () => httpClient<Drive[]>("/drives");
-
 export const postDrive = (data: CreateDriveInput) =>
   httpClient<Drive>("/drives", {
     method: "POST",
