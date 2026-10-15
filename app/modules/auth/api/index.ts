@@ -12,3 +12,8 @@ export const postSignUp = (data: SignUpInput) =>
     method: "POST",
     body: data,
   });
+
+export const postSignOut = () =>
+  httpClient("/auth/sign-out", {
+    method: "POST",
+  });
