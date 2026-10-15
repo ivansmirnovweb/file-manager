@@ -9,7 +9,7 @@ const pageTitle = computed(() =>
 
 <template>
   <div class="flex min-h-dvh bg-default text-default">
-    <div class="w-64 shrink-0 border-r border-default">
+    <div class="w-72 shrink-0 border-r border-default">
       <WorkspaceSidebar />
     </div>
 
