@@ -21,13 +21,15 @@ const drive = computed(() =>
       Мои диски
     </UButton>
 
-    <p
-      v-if="status === 'pending' || status === 'idle'"
-      role="status"
-      class="text-sm text-muted"
-    >
-      Загрузка диска...
-    </p>
+    <div v-if="status === 'pending' || status === 'idle'" role="status">
+      <div class="flex items-start gap-3">
+        <USkeleton class="mt-1 size-7 shrink-0 motion-reduce:animate-none" />
+        <div class="min-w-0 flex-1 space-y-2">
+          <USkeleton class="h-8 w-48 max-w-full motion-reduce:animate-none" />
+          <USkeleton class="h-5 w-64 max-w-full motion-reduce:animate-none" />
+        </div>
+      </div>
+    </div>
 
     <div v-else-if="error" class="space-y-3">
       <UAlert

@@ -46,9 +46,16 @@ const activeDriveId = computed<string | undefined>(() => {
     </div>
 
     <div v-if="isExpanded" class="space-y-1 pl-4">
-      <p v-if="status === 'pending'" class="px-3 py-2 text-sm text-muted">
-        Загрузка...
-      </p>
+      <div v-if="status === 'pending' || status === 'idle'" role="status">
+        <div
+          v-for="index in 6"
+          :key="index"
+          class="flex items-center gap-2 rounded-md px-3 py-2"
+        >
+          <USkeleton class="size-4 shrink-0 motion-reduce:animate-none" />
+          <USkeleton class="h-5 w-24 max-w-full motion-reduce:animate-none" />
+        </div>
+      </div>
 
       <div v-else-if="error" class="flex gap-2">
         <span class="text-sm text-error">Ошибка загрузки</span>

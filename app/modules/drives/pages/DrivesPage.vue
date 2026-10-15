@@ -26,13 +26,30 @@ const onDelete = (drive: Drive) => {
       </UButton>
     </div>
 
-    <p
-      v-if="status === 'pending' || status === 'idle'"
-      role="status"
-      class="text-sm text-muted"
-    >
-      Загрузка дисков...
-    </p>
+    <div v-if="status === 'pending' || status === 'idle'" role="status">
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        <UCard v-for="index in 6" :key="index" class="min-w-0">
+          <div class="flex items-start gap-3">
+            <USkeleton
+              class="size-11 shrink-0 rounded-lg motion-reduce:animate-none"
+            />
+            <div class="min-w-0 flex-1 py-2">
+              <USkeleton class="h-6 w-3/4 motion-reduce:animate-none" />
+            </div>
+            <USkeleton class="size-8 shrink-0 motion-reduce:animate-none" />
+          </div>
+          <div class="mt-6 space-y-2">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <USkeleton class="h-5 w-36 motion-reduce:animate-none" />
+              <USkeleton class="h-5 w-8 motion-reduce:animate-none" />
+            </div>
+            <USkeleton
+              class="h-2 w-full rounded-full motion-reduce:animate-none"
+            />
+          </div>
+        </UCard>
+      </div>
+    </div>
 
     <div v-else-if="error" class="space-y-3">
       <UAlert
