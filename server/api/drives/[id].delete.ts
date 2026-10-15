@@ -7,6 +7,7 @@ import {
 
 export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event);
+  assertFileMutationOrigin(event);
 
   const result = z.uuid().safeParse(getRouterParam(event, "id"));
 

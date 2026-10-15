@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import { db } from "../../database";
-import { drives } from "../../database/schema";
+import { auditEvents, drives } from "../../database/schema";
 
 export const findDrivesByOwner = (ownerId: string) =>
   db
@@ -20,21 +20,44 @@ export const findDriveById = async (id: string, ownerId: string) => {
   return drive;
 };
 
-export const createDrive = async (ownerId: string, name: string) => {
-  const [drive] = await db.insert(drives).values({ ownerId, name }).returning();
+export const createDrive = async (ownerId: string, name: string, id: string) =>
+  db.transaction(async (tx) => {
+    const [drive] = await tx
+      .insert(drives)
+      .values({ id, ownerId, name })
+      .returning();
 
-  if (!drive) {
-    throw new Error("Failed to create drive");
-  }
+    if (!drive) {
+      throw new Error("Failed to create drive");
+    }
 
-  return drive;
-};
+    await tx.insert(auditEvents).values({
+      userId: ownerId,
+      driveId: drive.id,
+      driveName: name,
+      action: "drive.create",
+    });
+    return drive;
+  });
 
-export const deleteDrive = async (id: string, ownerId: string) => {
-  const [drive] = await db
-    .delete(drives)
-    .where(and(eq(drives.id, id), eq(drives.ownerId, ownerId)))
-    .returning();
+export const deleteDrive = async (id: string, ownerId: string) =>
+  db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(drives)
+      .where(and(eq(drives.id, id), eq(drives.ownerId, ownerId)))
+      .for("update");
+    if (!current) return;
+    const [drive] = await tx
+      .delete(drives)
+      .where(and(eq(drives.id, id), eq(drives.ownerId, ownerId)))
+      .returning();
 
-  return drive;
-};
+    await tx.insert(auditEvents).values({
+      userId: ownerId,
+      driveId: id,
+      driveName: current.name,
+      action: "drive.delete",
+    });
+    return drive;
+  });

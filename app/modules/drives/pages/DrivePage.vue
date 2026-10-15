@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { formatBytes } from "@/lib/helpers/formatBytes";
+import FileManager from "@/modules/files/components/FileManager.vue";
 
 import { useDrives } from "../composables/useDrives";
 
 const route = useRoute();
 const { data: drives, status, error, refresh } = await useDrives();
 const drive = computed(() =>
-  drives.value.find((item) => item.id === route.params.id),
+  drives.value?.find((item) => item.id === route.params.id),
 );
 </script>
 
@@ -21,7 +22,10 @@ const drive = computed(() =>
       Мои диски
     </UButton>
 
-    <div v-if="status === 'pending' || status === 'idle'" role="status">
+    <div
+      v-if="!drive && (status === 'pending' || status === 'idle')"
+      role="status"
+    >
       <div class="flex items-start gap-3">
         <USkeleton class="mt-1 size-7 shrink-0 motion-reduce:animate-none" />
         <div class="min-w-0 flex-1 space-y-2">
@@ -31,7 +35,7 @@ const drive = computed(() =>
       </div>
     </div>
 
-    <div v-else-if="error" class="space-y-3">
+    <div v-else-if="error && !drive" class="space-y-3">
       <UAlert
         color="error"
         title="Не удалось загрузить диск"
@@ -66,6 +70,7 @@ const drive = computed(() =>
           </p>
         </div>
       </div>
+      <FileManager :key="drive.id" :drive-id="drive.id" />
     </template>
   </section>
 </template>

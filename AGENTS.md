@@ -5,8 +5,8 @@
 - Local-first educational file manager built with Nuxt 4, Vue 3, TypeScript, Nuxt UI, Nitro, PostgreSQL, Drizzle ORM, Zod, `nuxt-auth-utils` and Argon2id.
 - Package manager: pnpm. The CI workflow uses Node.js 24.
 - Users must be authenticated and may access only their own drives and files. File operations must be restricted to an application-managed storage root and virtual disks; never expose arbitrary OS disks.
-- Implement only functionality requested for the current task. Auth and the workspace shell exist, including a sidebar, account controls, drive listing, creation, deletion and a drive details page. File browsing/upload/download and other file operations, audit and security controls are not yet complete.
-- Drives have a default capacity of 100 MiB and names unique per owner. Capacity is currently metadata, not an enforced upload quota. Drive usage is calculated from the filesystem; the drive details page currently shows only the name and used/total space.
+- Implement only functionality requested for the current task. Auth, workspace shell, drive management and the Files module exist. Files supports directory browsing, TXT/JSON/XML creation and viewing, uploads/downloads, deletion and ZIP creation/extraction, with PostgreSQL audit. Renaming, moving, copying, search and an audit interface are not implemented. Credential rate limiting and broader Auth security work remain separate.
+- Drives have a default capacity of 100 MiB and names unique per owner. Files enforces capacity using committed PostgreSQL metadata; the drive details page shows this same usage. Files/ZIP are limited to 10 MiB, text creation and viewing to 1 MiB. Storage assumes one application process and directories writable only by the application; see README for limits and failure recovery.
 - Treat existing source code and current requirements as the source of truth. Do not present planned features as already implemented.
 
 ## Module architecture
@@ -32,7 +32,7 @@ Backend:
 - `server/modules/<domain>/<domain>.service.ts` — business logic; must not depend on H3 events, HTTP response objects or Vue.
 - `server/modules/<domain>/<domain>.repository.ts` — Drizzle database access. Do not embed SQL or direct DB queries in Vue components or API handlers.
 - `server/modules/<domain>/helpers/<helper>/index.ts` — domain-specific helpers, following the existing Auth and Drives conventions when warranted.
-- `server/modules/drives/drives.storage.ts` — filesystem access for drive directories, usage calculation and deletion staging; keep filesystem operations out of HTTP handlers and repositories.
+- `server/modules/drives/drives.storage.ts` — safe drive directory access and deletion cleanup; `server/modules/files/files.storage.ts` — immutable UUID content and bounded staging. Keep filesystem operations out of HTTP handlers and repositories.
 - `server/database/schema.ts` — source of truth for Drizzle table definitions; `server/database/index.ts` — DB client.
 - `shared/schemas/` — Zod schemas and inferred types needed on both client and server.
 - `shared/types/` — shared declarations such as the `#auth-utils` session user augmentation.
@@ -72,7 +72,7 @@ Do not invent additional layers, abstractions, barrels or folders for a single t
 - Use `nuxt-auth-utils` for cookie session management; store only minimal user data (`id`, `email`) in the session.
 - For state-changing endpoints, account for CSRF protection. Introduce rate limiting for credential endpoints before treating Auth as security-complete.
 - For file-system features: enforce root confinement, user isolation and quotas; reject path traversal, unsafe symlinks and TOCTOU-prone patterns; securely validate ZIP extraction limits and paths, XML parsing, and concurrent modifications. Never trust filenames or archive metadata.
-- Current drive storage uses `FILE_STORAGE_ROOT/users/<ownerId>/<driveId>` (default root: `./storage`), with IDs rather than display names in paths. Deletion stages the directory under `.trash/<ownerId>`, restores it if database deletion fails, and removes it after success; this is not a user-facing recycle bin. These operations do not establish that all filesystem security invariants above are complete.
+- Current drive storage uses `FILE_STORAGE_ROOT/users/<ownerId>/<driveId>` (default root: `./storage`), with IDs rather than display names in paths. Drive deletion commits metadata and audit first, then stages the directory under `.trash/<ownerId>` for removal. Ambiguous database outcomes preserve content. Files uses a local per-drive queue shared with drive deletion; do not deploy multiple application processes against this storage. Trash is not a user-facing recycle bin, and unknown leftover content must not be automatically deleted.
 - Use Drizzle parameterized queries. Do not interpolate untrusted input into raw SQL.
 - Do not expose secrets or put test secrets into production configuration.
 
