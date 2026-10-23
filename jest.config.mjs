@@ -3,6 +3,6 @@ export default {
   preset: "ts-jest/presets/default-esm",
   testEnvironment: "node",
   extensionsToTreatAsEsm: [".ts"],
-  testMatch: ["<rootDir>/tests/unit/**/*.test.ts"],
+  testMatch: ["<rootDir>/**/*.test.ts"],
   collectCoverageFrom: ["server/{services,utils,validation}/**/*.ts"],
 };
