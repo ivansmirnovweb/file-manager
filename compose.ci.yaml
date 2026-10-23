@@ -1,0 +1,43 @@
+name: file-manager-ci
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: file_manager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: file_manager
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U file_manager -d file_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  migrate:
+    image: file-manager-migrations:${IMAGE_TAG:-local}
+    environment:
+      DATABASE_URL: postgresql://file_manager:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/file_manager
+      NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:?Set NUXT_SESSION_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    image: file-manager:${IMAGE_TAG:-local}
+    environment:
+      DATABASE_URL: postgresql://file_manager:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/file_manager
+      NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:?Set NUXT_SESSION_PASSWORD}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    volumes:
+      - files:/app/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  database:
+  files:

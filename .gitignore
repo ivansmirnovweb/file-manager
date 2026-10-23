@@ -22,6 +22,15 @@ logs
 .env
 .env.*
 !.env.example
+.artifacts/
+coverage/
+test-results/
+playwright-report/
+storage/
+semgrep.sarif
+app-output.tar.gz
+app-image.tar.gz
+.secrets
 .env
 .env.*
 !.env.example
