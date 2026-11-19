@@ -8,18 +8,9 @@ import {
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
 
-  const data = await readValidatedBody(event, (body) => {
-    const result = signInSchema.safeParse(body);
-
-    if (!result.success) {
-      throw createError({
-        statusCode: 400,
-        statusMessage: "Invalid sign-in data",
-      });
-    }
-
-    return result.data;
-  });
+  const data = await readValidatedBody(event, (body) =>
+    parseInput(signInSchema, body, { statusMessage: "Invalid sign-in data" }),
+  );
 
   try {
     const user = await signInUser(data);

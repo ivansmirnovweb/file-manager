@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { parseInput } from "./httpInput";
+import { getPostgresError } from "../database/helpers/postgresError";
 import { MAX_FILE_BYTES } from "#shared/schemas/files";
 import {
   FileOperationError,
@@ -85,27 +87,13 @@ export const readFileJson = async <T>(
       message: "Некорректные данные запроса",
     });
   }
-  return parseFileInput(schema, value);
+  return parseInput(schema, value);
 };
-export const parseFileInput = <T>(schema: z.ZodType<T>, value: unknown): T => {
-  const result = schema.safeParse(value);
-  if (!result.success)
-    throw createError({
-      statusCode: 400,
-      message: result.error.issues[0]?.message ?? "Некорректные данные запроса",
-    });
-  return result.data;
-};
-const postgresCode = (error: unknown): string | undefined => {
-  if (!error || typeof error !== "object") return;
-  if ("code" in error && typeof error.code === "string") return error.code;
-  if ("cause" in error && error.cause !== error)
-    return postgresCode(error.cause);
-};
-export const defineFilesHandler = <T>(
+const defineDriveFilesHandler = <T, P extends { id: string }>(
+  paramsSchema: z.ZodType<P>,
   handler: (
     event: FileEvent,
-    context: { ownerId: string; driveId: string; fileId?: string },
+    context: { ownerId: string; driveId: string } & Omit<P, "id">,
   ) => Promise<T>,
 ) =>
   defineEventHandler(async (event) => {
@@ -118,23 +106,25 @@ export const defineFilesHandler = <T>(
     activeRequests++;
     try {
       if (event.method !== "GET") assertFileMutationOrigin(event);
-      const driveId = parseFileInput(z.uuid(), getRouterParam(event, "id"));
-      const parameter = getRouterParam(event, "fileId");
-      const fileId =
-        parameter === undefined
-          ? undefined
-          : parseFileInput(z.uuid(), parameter);
+      const { id: driveId, ...fileParams } = await getValidatedRouterParams(
+        event,
+        (params) => parseInput(paramsSchema, params),
+      );
       await requireOwnedDrive(user.id, driveId);
       setHeader(event, "Cache-Control", "no-store");
       setHeader(event, "X-Content-Type-Options", "nosniff");
-      return await handler(event, { ownerId: user.id, driveId, fileId });
+      return await handler(event, { ...fileParams, ownerId: user.id, driveId });
     } catch (error) {
       if (error instanceof FileOperationError)
         throw createError({
           statusCode: fileErrorStatuses[error.code],
           message: error.message,
         });
-      if (postgresCode(error) === "23505")
+      const postgres = getPostgresError(error);
+      if (
+        postgres?.code === "23505" &&
+        postgres.constraint === "files_sibling_name_unique"
+      )
         throw createError({
           statusCode: 409,
           message: "Элемент с таким именем уже существует",
@@ -149,3 +139,20 @@ export const defineFilesHandler = <T>(
       activeRequests--;
     }
   });
+
+const driveParams = z.object({ id: z.uuid() });
+const fileParams = driveParams.extend({ fileId: z.uuid() });
+
+export const defineFilesHandler = <T>(
+  handler: (
+    event: FileEvent,
+    context: { ownerId: string; driveId: string },
+  ) => Promise<T>,
+) => defineDriveFilesHandler(driveParams, handler);
+
+export const defineFileHandler = <T>(
+  handler: (
+    event: FileEvent,
+    context: { ownerId: string; driveId: string; fileId: string },
+  ) => Promise<T>,
+) => defineDriveFilesHandler(fileParams, handler);

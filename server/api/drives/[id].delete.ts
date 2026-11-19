@@ -9,17 +9,14 @@ export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event);
   assertFileMutationOrigin(event);
 
-  const result = z.uuid().safeParse(getRouterParam(event, "id"));
-
-  if (!result.success) {
-    throw createError({
-      statusCode: 400,
+  const { id } = await getValidatedRouterParams(event, (params) =>
+    parseInput(z.object({ id: z.uuid() }), params, {
       statusMessage: "Invalid drive ID",
-    });
-  }
+    }),
+  );
 
   try {
-    await deleteUserDrive(result.data, user.id);
+    await deleteUserDrive(id, user.id);
 
     setResponseStatus(event, 204);
   } catch (error) {

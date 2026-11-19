@@ -1,53 +1,53 @@
-import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { XMLParser } from "fast-xml-parser";
 import { MAX_TEXT_BYTES } from "#shared/schemas/files";
 import { FileOperationError } from "../../files.errors";
 
-const assertXmlDepth = (text: string) => {
+// Skip harmless tokens before rejecting DTD/other declarations.
+const assertNoXmlDeclarations = (text: string) => {
   let offset = 0;
-  let depth = 0;
   while (offset < text.length) {
-    if (text[offset] !== "<") {
-      offset++;
-      continue;
-    }
-    const special = text.startsWith("<!--", offset)
-      ? { prefix: 4, suffix: "-->" }
-      : text.startsWith("<![CDATA[", offset)
-        ? { prefix: 9, suffix: "]]>" }
-        : text.startsWith("<?", offset)
-          ? { prefix: 2, suffix: "?>" }
+    const start = text.indexOf("<", offset);
+    if (start < 0) return;
+    const suffix = text.startsWith("<!--", start)
+      ? "-->"
+      : text.startsWith("<![CDATA[", start)
+        ? "]]>"
+        : text.startsWith("<?", start)
+          ? "?>"
           : undefined;
-    if (special) {
-      const end = text.indexOf(special.suffix, offset + special.prefix);
+    if (suffix) {
+      const end = text.indexOf(suffix, start + 2);
       if (end < 0) throw new Error("Unterminated XML token");
-      offset = end + special.suffix.length;
-      continue;
+      offset = end + suffix.length;
+    } else {
+      if (text.startsWith("<!", start))
+        throw new Error("XML declarations are forbidden");
+      offset = start + 1;
     }
-    if (text[offset + 1] === "!")
-      throw new Error("XML declarations are forbidden");
-    const closing = text[offset + 1] === "/";
-    let quote: string | undefined;
-    let end = offset + 1;
-    for (; end < text.length; end++) {
-      const character = text[end];
-      if (quote) {
-        if (character === quote) quote = undefined;
-        continue;
+  }
+};
+const validateXml = (text: string) => {
+  assertNoXmlDeclarations(text);
+  const nodes: unknown = new XMLParser({
+    processEntities: false,
+    preserveOrder: true,
+    ignoreAttributes: true,
+    ignoreDeclaration: true,
+    ignorePiTags: true,
+    maxNestedTags: 63,
+  }).parse(text, true);
+  const stack = [{ nodes, depth: 0 }];
+  while (stack.length) {
+    const current = stack.pop();
+    if (!current || !Array.isArray(current.nodes)) continue;
+    for (const node of current.nodes) {
+      if (!node || typeof node !== "object") continue;
+      for (const [tag, children] of Object.entries(node)) {
+        if (tag === "#text" || tag === ":@" || tag.startsWith("?")) continue;
+        if (current.depth + 1 > 64) throw new Error("depth");
+        stack.push({ nodes: children, depth: current.depth + 1 });
       }
-      if (character === '"' || character === "'") {
-        quote = character;
-        continue;
-      }
-      if (character === "<") throw new Error("Malformed XML tag");
-      if (character === ">") break;
     }
-    if (end === text.length) throw new Error("Unterminated XML tag");
-    if (closing) depth--;
-    else {
-      if (depth + 1 > 64) throw new Error("depth");
-      if (text[end - 1] !== "/") depth++;
-    }
-    offset = end + 1;
   }
 };
 
@@ -79,7 +79,6 @@ export const validateText = (name: string, bytes: Uint8Array): string => {
     );
   if (extension === "txt") return text;
   try {
-    let value: unknown;
     if (extension === "json") {
       let depth = 0;
       let quoted = false;
@@ -94,27 +93,9 @@ export const validateText = (name: string, bytes: Uint8Array): string => {
           if (++depth > 64) throw new Error("depth");
         } else if (character === "}" || character === "]") depth--;
       }
-      value = JSON.parse(text);
+      JSON.parse(text);
     } else {
-      assertXmlDepth(text);
-      if (XMLValidator.validate(text) !== true) throw new Error("XML");
-      value = new XMLParser({
-        processEntities: false,
-        ignoreAttributes: false,
-      }).parse(text);
-    }
-    const stack = [{ value, depth: 0 }];
-    while (stack.length) {
-      const current = stack.pop();
-      if (
-        !current ||
-        current.value === null ||
-        typeof current.value !== "object"
-      )
-        continue;
-      if (current.depth > 64) throw new Error("depth");
-      for (const child of Object.values(current.value))
-        stack.push({ value: child, depth: current.depth + 1 });
+      validateXml(text);
     }
   } catch {
     throw new FileOperationError(

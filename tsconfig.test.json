@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "strict": true,
+    "esModuleInterop": true,
+    "types": ["node", "jest"],
+    "paths": {
+      "@/*": ["./app/*"],
+      "~~/*": ["./*"],
+      "#shared/*": ["./shared/*"]
+    }
+  },
+  "include": [
+    "app/**/*.test.ts",
+    "server/**/*.test.ts",
+    "shared/**/*.test.ts",
+    "tests/**/*.test.ts"
+  ],
+  "exclude": ["tests/e2e"]
+}

@@ -3,7 +3,6 @@ import type { FormSubmitEvent } from "@nuxt/ui";
 import { signUpFormSchema, type SignUpFormInput } from "#shared/schemas/auth";
 import { postSignUp } from "../api";
 
-const isLoading = ref<boolean>(false);
 const errorMessage = ref<string | undefined>(undefined);
 const state = reactive<SignUpFormInput>({
   email: "",
@@ -14,11 +13,6 @@ const state = reactive<SignUpFormInput>({
 const { fetch: refreshSession } = useUserSession();
 
 const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
-  if (isLoading.value) {
-    return;
-  }
-
-  isLoading.value = true;
   errorMessage.value = undefined;
 
   try {
@@ -29,8 +23,6 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
     await navigateTo("/app");
   } catch {
     errorMessage.value = "Не удалось зарегистрироваться. Попробуй снова.";
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -75,8 +67,7 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
       class="w-full justify-center text-xl"
       type="submit"
       variant="outline"
-      :loading="isLoading"
-      :disabled="isLoading"
+      loading-auto
     >
       Зарегистрироваться
     </UButton>

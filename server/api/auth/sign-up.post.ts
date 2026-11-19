@@ -6,18 +6,11 @@ import {
 } from "../../modules/auth/auth.service";
 
 export default defineEventHandler(async (event) => {
-  const data = await readValidatedBody(event, (body) => {
-    const result = signUpSchema.safeParse(body);
-
-    if (!result.success) {
-      throw createError({
-        statusCode: 400,
-        statusMessage: "Invalid registration data",
-      });
-    }
-
-    return result.data;
-  });
+  const data = await readValidatedBody(event, (body) =>
+    parseInput(signUpSchema, body, {
+      statusMessage: "Invalid registration data",
+    }),
+  );
 
   try {
     const user = await signUpUser(data);

@@ -1,23 +1,15 @@
-import { z } from "zod";
+import { create } from "content-disposition";
 import { downloadFile } from "../../../../../modules/files/files.service";
 
-export default defineFilesHandler(
+export default defineFileHandler(
   async (event, { ownerId, driveId, fileId }) => {
-    const { bytes, name } = await downloadFile(
-      ownerId,
-      driveId,
-      parseFileInput(z.uuid(), fileId),
-    );
-    const encoded = encodeURIComponent(name).replace(
-      /['()*]/gu,
-      (value) => `%${value.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
+    const { bytes, name } = await downloadFile(ownerId, driveId, fileId);
     setHeader(event, "Content-Type", "application/octet-stream");
     setHeader(event, "Content-Length", bytes.length);
     setHeader(
       event,
       "Content-Disposition",
-      `attachment; filename="download"; filename*=UTF-8''${encoded}`,
+      create(name, { type: "attachment", fallback: "download" }),
     );
     return bytes;
   },

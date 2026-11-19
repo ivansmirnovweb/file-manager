@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
+import type { ComputedRef } from "vue";
 
 import {
   createDriveSchema,
@@ -12,7 +13,10 @@ const isOpen = defineModel<boolean>("open", {
   required: true,
 });
 
-const isLoading = ref<boolean>(false);
+const form = useTemplateRef("form");
+const isLoading: ComputedRef<boolean> = computed(
+  () => form.value?.loading ?? false,
+);
 const errorMessage = ref<string | undefined>(undefined);
 
 const state = reactive<CreateDriveInput>({
@@ -20,11 +24,6 @@ const state = reactive<CreateDriveInput>({
 });
 
 const onSubmit = async (event: FormSubmitEvent<CreateDriveInput>) => {
-  if (isLoading.value) {
-    return;
-  }
-
-  isLoading.value = true;
   errorMessage.value = undefined;
 
   try {
@@ -34,8 +33,6 @@ const onSubmit = async (event: FormSubmitEvent<CreateDriveInput>) => {
     await refreshNuxtData(DRIVES_QUERY_KEY);
   } catch {
     errorMessage.value = "Не удалось создать диск. Попробуй снова.";
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -49,6 +46,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateDriveInput>) => {
   >
     <template #body>
       <UForm
+        ref="form"
         :schema="createDriveSchema"
         :state="state"
         class="space-y-4"
@@ -71,9 +69,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateDriveInput>) => {
             Отмена
           </UButton>
 
-          <UButton type="submit" :loading="isLoading" :disabled="isLoading">
-            Создать
-          </UButton>
+          <UButton type="submit" loading-auto> Создать </UButton>
         </div>
       </UForm>
     </template>

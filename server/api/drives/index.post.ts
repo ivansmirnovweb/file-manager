@@ -9,18 +9,11 @@ export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event);
   assertFileMutationOrigin(event);
 
-  const data = await readValidatedBody(event, (body) => {
-    const result = createDriveSchema.safeParse(body);
-
-    if (!result.success) {
-      throw createError({
-        statusCode: 400,
-        statusMessage: "Invalid drive data",
-      });
-    }
-
-    return result.data;
-  });
+  const data = await readValidatedBody(event, (body) =>
+    parseInput(createDriveSchema, body, {
+      statusMessage: "Invalid drive data",
+    }),
+  );
 
   try {
     const drive = await createUserDrive(user.id, data);

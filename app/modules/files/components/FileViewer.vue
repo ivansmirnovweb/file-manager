@@ -5,22 +5,12 @@ import { getFileContent } from "../api";
 
 const props = defineProps<{ driveId: string; file: FileEntry }>();
 const emit = defineEmits<{ close: [] }>();
-const content = ref<string>("");
-const loading = ref<boolean>(true);
-const error = ref<string | undefined>(undefined);
-const load = async () => {
-  loading.value = true;
-  error.value = undefined;
-  try {
-    const result = await getFileContent(props.driveId, props.file.id);
-    content.value = result.content;
-  } catch (cause) {
-    error.value = fileErrorMessage(cause);
-  } finally {
-    loading.value = false;
-  }
-};
-onMounted(load);
+const { data, status, error, refresh, clear } = useAsyncData(
+  `file-content:${props.driveId}:${props.file.id}`,
+  () => getFileContent(props.driveId, props.file.id),
+  { server: false, getCachedData: () => undefined },
+);
+onBeforeUnmount(clear);
 </script>
 
 <template>
@@ -37,16 +27,19 @@ onMounted(load);
     <template #body>
       <div class="space-y-4">
         <p class="text-sm text-muted">Только просмотр · UTF-8 · до 1 МиБ</p>
-        <USkeleton v-if="loading" class="h-80 w-full" />
+        <USkeleton
+          v-if="status === 'pending' || status === 'idle'"
+          class="h-80 w-full"
+        />
         <template v-else-if="error">
-          <UAlert color="error" :description="error" />
-          <UButton color="neutral" variant="outline" @click="load">
+          <UAlert color="error" :description="fileErrorMessage(error)" />
+          <UButton color="neutral" variant="outline" @click="refresh()">
             Повторить загрузку
           </UButton>
         </template>
         <UTextarea
           v-else
-          :model-value="content"
+          :model-value="data?.content ?? ''"
           aria-label="Содержимое файла"
           :rows="18"
           class="w-full font-mono"

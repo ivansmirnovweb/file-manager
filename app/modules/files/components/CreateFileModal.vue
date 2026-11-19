@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
+import type { ComputedRef } from "vue";
 import { createFileSchema, type CreateFileInput } from "#shared/schemas/files";
 import { fileErrorMessage } from "@/lib/helpers/fileErrorMessage";
 import { postFile } from "../api";
@@ -7,7 +8,10 @@ import { postFile } from "../api";
 const props = defineProps<{ driveId: string; parentId?: string }>();
 const isOpen = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ completed: [] }>();
-const isLoading = ref<boolean>(false);
+const form = useTemplateRef("form");
+const isLoading: ComputedRef<boolean> = computed(
+  () => form.value?.loading ?? false,
+);
 const errorMessage = ref<string | undefined>(undefined);
 const state = reactive<CreateFileInput>({
   name: "Новый файл.txt",
@@ -38,8 +42,6 @@ watch(isOpen, (open) => {
   if (open) errorMessage.value = undefined;
 });
 const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
-  if (isLoading.value) return;
-  isLoading.value = true;
   errorMessage.value = undefined;
   try {
     await postFile(props.driveId, { ...event.data, parentId: props.parentId });
@@ -47,8 +49,6 @@ const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
     emit("completed");
   } catch (error) {
     errorMessage.value = fileErrorMessage(error);
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -62,6 +62,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
   >
     <template #body>
       <UForm
+        ref="form"
         :schema="createFileSchema"
         :state="state"
         class="space-y-4"
@@ -106,9 +107,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
             @click="isOpen = false"
             >Отмена</UButton
           >
-          <UButton type="submit" :loading="isLoading" :disabled="isLoading"
-            >Создать</UButton
-          >
+          <UButton type="submit" loading-auto>Создать</UButton>
         </div>
       </UForm>
     </template>

@@ -13,9 +13,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "test": "jest --config jest.config.mjs --runInBand --passWithNoTests",
-    "test:watch": "jest --config jest.config.mjs --watch",
-    "test:coverage": "jest --config jest.config.mjs --coverage --runInBand",
+    "test": "jest --runInBand --passWithNoTests",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage --runInBand",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "preview": "nuxt preview",
@@ -32,6 +32,7 @@
     "@vueuse/core": "^15.0.0",
     "@vueuse/nuxt": "^15.0.0",
     "argon2": "^0.45.1",
+    "content-disposition": "^3.0.0",
     "drizzle-orm": "^0.45.4",
     "fast-xml-parser": "^5.11.2",
     "fflate": "^0.8.3",
@@ -41,6 +42,7 @@
     "tailwindcss": "^4.3.3",
     "vue": "^3.5.43",
     "vue-router": "^5.3.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
@@ -49,7 +51,9 @@
     "@nuxt/test-utils": "^4.3.3",
     "@playwright/test": "^1.64.0",
     "@types/jest": "^29.5.14",
+    "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
+    "@types/yauzl": "^3.4.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.12.0",
     "husky": "^9.1.7",
@@ -57,6 +61,7 @@
     "lint-staged": "^17.6.0",
     "prettier": "^3.9.9",
     "ts-jest": "^29.4.14",
+    "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
     "vue-tsc": "^3.3.12"
   }

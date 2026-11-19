@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../database";
 import { auditEvents, drives, files } from "../../database/schema";
 
@@ -17,13 +17,6 @@ export type FileChange = {
 
 export const findFiles = (driveId: string) =>
   db.select().from(files).where(eq(files.driveId, driveId));
-export const getMetadataUsedBytes = async (driveId: string) => {
-  const [result] = await db
-    .select({ size: sql<string>`coalesce(sum(${files.size}), 0)` })
-    .from(files)
-    .where(eq(files.driveId, driveId));
-  return Number(result?.size ?? 0);
-};
 export const isBlobReferenced = async (blobId: string) => {
   const [file] = await db
     .select({ id: files.id })

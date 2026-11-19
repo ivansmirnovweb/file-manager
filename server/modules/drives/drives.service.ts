@@ -14,7 +14,6 @@ import {
   removeTrashedDrive,
 } from "./drives.storage";
 import { isUniqueDriveNameError } from "./helpers/isUniqueDriveNameError";
-import { getMetadataUsedBytes } from "../files/files.repository";
 import { withDriveLock } from "./drives.queue";
 
 type DriveRecord = Awaited<ReturnType<typeof createDriveRecord>>;
@@ -44,13 +43,7 @@ const toDrive = (drive: DriveRecord, usedBytes: number): Drive => ({
 export const listUserDrives = async (ownerId: string): Promise<Drive[]> => {
   const records = await findDrivesByOwner(ownerId);
 
-  return Promise.all(
-    records.map(async (drive) => {
-      const usedBytes = await getMetadataUsedBytes(drive.id);
-
-      return toDrive(drive, usedBytes);
-    }),
-  );
+  return records.map((drive) => toDrive(drive, drive.usedBytes));
 };
 
 export const createUserDrive = async (
