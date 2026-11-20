@@ -80,7 +80,9 @@ export const readFileContent = (
     const bytes = await contentOf(ownerId, driveId, file);
     const content = validateText(file.name, bytes);
 
-    await recordFileAudit(audit(ownerId, drive, "file.read", file));
+    await recordFileAudit(
+      buildFileAuditEvent(ownerId, drive, "file.read", file),
+    );
 
     return { content };
   });
@@ -94,7 +96,9 @@ export const downloadFile = (
     const { drive, file } = await loadFileEntry(ownerId, driveId, fileId);
     const bytes = await contentOf(ownerId, driveId, file);
 
-    await recordFileAudit(audit(ownerId, drive, "file.download", file));
+    await recordFileAudit(
+      buildFileAuditEvent(ownerId, drive, "file.download", file),
+    );
 
     return { name: file.name, bytes };
   });
@@ -114,7 +118,7 @@ export const deleteFile = (ownerId: string, driveId: string, fileId: string) =>
       ownerId,
       driveId,
       remove: removedIds,
-      audit: audit(ownerId, drive, "file.delete", file),
+      audit: buildFileAuditEvent(ownerId, drive, "file.delete", file),
     });
     await cleanBlobs(ownerId, driveId, blobIds);
   });
@@ -199,7 +203,7 @@ export const archiveFile = (
           size: bytes.length,
         },
       ],
-      audit: audit(ownerId, drive, "file.archive", { id, name }),
+      audit: buildFileAuditEvent(ownerId, drive, "file.archive", { id, name }),
     });
   });
 
@@ -290,7 +294,10 @@ export const extractFile = (
       ownerId,
       driveId,
       insert,
-      audit: audit(ownerId, drive, "file.extract", { id: rootId, name }),
+      audit: buildFileAuditEvent(ownerId, drive, "file.extract", {
+        id: rootId,
+        name,
+      }),
     });
   });
 
@@ -460,14 +467,18 @@ const saveNewEntry = async (
     ownerId,
     driveId,
     insert: [{ id, driveId, parentId, name, kind, blobId, size }],
-    audit: audit(ownerId, drive, action, { id, name }),
+    audit: buildFileAuditEvent(ownerId, drive, action, { id, name }),
   });
 };
 
-const checkQuota = (records: FileRecord[], capacity: number, extra: number) => {
+const checkQuota = (
+  records: FileRecord[],
+  capacity: number,
+  incomingBytes: number,
+) => {
   const usedBytes = records.reduce((sum, record) => sum + record.size, 0);
 
-  if (usedBytes + extra > capacity) {
+  if (usedBytes + incomingBytes > capacity) {
     throw new FileOperationError(
       "quota_exceeded",
       "Недостаточно свободного места на диске",
@@ -479,10 +490,10 @@ const persistFileChange = (
   change: FileChange & { ownerId: string; driveId: string },
 ) =>
   commitFileChange(change.ownerId, change.driveId, (snapshot) =>
-    validateFileChange(snapshot, change.ownerId, change.driveId, change),
+    prepareFileChange(snapshot, change.ownerId, change.driveId, change),
   );
 
-const validateFileChange = (
+const prepareFileChange = (
   snapshot: FilesSnapshot,
   ownerId: string,
   driveId: string,
@@ -495,11 +506,11 @@ const validateFileChange = (
 
   const entriesToInsert = change.insert ?? [];
   const idsToRemove = change.remove ?? [];
-  const extra = entriesToInsert.reduce(
+  const incomingBytes = entriesToInsert.reduce(
     (sum, file) => sum + (file.size ?? 0),
     0,
   );
-  checkQuota(records, drive.capacity, extra);
+  checkQuota(records, drive.capacity, incomingBytes);
 
   // Новые записи могут ссылаться на папки из того же изменения.
   const newLocations: FileLocation[] = entriesToInsert.map((entry) => ({
@@ -522,7 +533,7 @@ const validateFileChange = (
   };
 };
 
-const audit = (
+const buildFileAuditEvent = (
   ownerId: string,
   drive: Awaited<ReturnType<typeof requireOwnedDrive>>,
   action: string,

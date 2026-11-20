@@ -42,7 +42,7 @@ watch(parentId, () => {
   viewer.value = undefined;
   message.value = undefined;
 });
-const updated = async () => {
+const refreshFilesAndDrives = async () => {
   await Promise.all([refresh(), refreshNuxtData(DRIVES_QUERY_KEY)]);
 };
 const run = async (action: () => Promise<unknown>, refreshAfter = true) => {
@@ -51,7 +51,7 @@ const run = async (action: () => Promise<unknown>, refreshAfter = true) => {
   message.value = undefined;
   try {
     await action();
-    if (refreshAfter) await updated();
+    if (refreshAfter) await refreshFilesAndDrives();
   } catch (cause) {
     message.value = fileErrorMessage(cause);
   } finally {
@@ -263,7 +263,7 @@ const viewable = (entry: FileEntry) =>
       v-model:open="createOpen"
       :drive-id="driveId"
       :parent-id="parentId"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <DeleteFileModal
       v-if="selected"
@@ -271,7 +271,7 @@ const viewable = (entry: FileEntry) =>
       v-model:open="deleteOpen"
       :drive-id="driveId"
       :file="selected"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <ArchiveFileModal
       v-if="selected"
@@ -280,7 +280,7 @@ const viewable = (entry: FileEntry) =>
       :drive-id="driveId"
       :file="selected"
       :mode="archiveMode"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <FileViewer
       v-if="viewer"

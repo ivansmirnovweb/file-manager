@@ -47,14 +47,18 @@ watch(isOpen, (open) => {
 });
 
 const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
+  const payload = { ...event.data, parentId: props.parentId };
   errorMessage.value = undefined;
+
   try {
-    await postFile(props.driveId, { ...event.data, parentId: props.parentId });
-    isOpen.value = false;
-    emit("completed");
+    await postFile(props.driveId, payload);
   } catch (error) {
     errorMessage.value = fileErrorMessage(error);
+    return;
   }
+
+  isOpen.value = false;
+  emit("completed");
 };
 </script>
 

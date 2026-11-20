@@ -43,14 +43,22 @@ export const commitFileChange = async (
       .select()
       .from(files)
       .where(eq(files.driveId, driveId));
-    // Only synchronous service validation runs here; no filesystem work in a transaction.
-    const change = prepareChange({ drive, records });
-    if (change.insert?.length) await tx.insert(files).values(change.insert);
-    if (change.remove?.length)
+
+    // Сервис синхронно проверяет изменение на актуальных данных диска.
+    const {
+      insert: entriesToInsert,
+      remove: idsToRemove,
+      audit: auditEvent,
+    } = prepareChange({ drive, records });
+
+    if (entriesToInsert?.length) {
+      await tx.insert(files).values(entriesToInsert);
+    }
+    if (idsToRemove?.length) {
       await tx
         .delete(files)
-        .where(
-          and(eq(files.driveId, driveId), inArray(files.id, change.remove)),
-        );
-    await tx.insert(auditEvents).values(change.audit);
+        .where(and(eq(files.driveId, driveId), inArray(files.id, idsToRemove)));
+    }
+
+    await tx.insert(auditEvents).values(auditEvent);
   });
