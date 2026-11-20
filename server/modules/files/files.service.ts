@@ -6,11 +6,20 @@ import {
   MAX_FILE_BYTES,
   MAX_ARCHIVE_BYTES,
   type CreateFileInput,
+  type UpdateFileContentInput,
 } from "#shared/schemas/files";
-import type { DirectoryListing, FileEntry } from "#shared/types/files";
+import type {
+  DirectoryListing,
+  FileContent,
+  FileEntry,
+} from "#shared/types/files";
 import { findDriveById } from "../drives/drives.repository";
 import { withDriveLock } from "../drives/drives.queue";
-import { FileOperationError, unavailable } from "./files.errors";
+import {
+  FileOperationError,
+  unavailable,
+  versionConflict,
+} from "./files.errors";
 import {
   commitFileChange,
   findFiles,
@@ -74,7 +83,7 @@ export const readFileContent = (
   ownerId: string,
   driveId: string,
   fileId: string,
-) =>
+): Promise<FileContent> =>
   withDriveLock(driveId, async () => {
     const { drive, file } = await loadFileEntry(ownerId, driveId, fileId);
     assertTextSize(file.size);
@@ -86,7 +95,36 @@ export const readFileContent = (
       buildFileAuditEvent(ownerId, drive, "file.read", file),
     );
 
-    return { content };
+    return { content, version: file.version };
+  });
+
+export const updateFileContent = (
+  ownerId: string,
+  driveId: string,
+  fileId: string,
+  input: UpdateFileContentInput,
+): Promise<FileContent> =>
+  withDriveLock(driveId, async () => {
+    const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
+    const file = entryById(index, fileId);
+    const { expectedVersion } = input;
+    const oldBlobId = requireEditableBlobId(file, expectedVersion);
+
+    const bytes = Buffer.from(input.content, "utf8");
+    const content = validateText(file.name, bytes);
+    checkQuota(records, drive.capacity, bytes.length - file.size);
+
+    const blobId = await publishBlob(ownerId, driveId, bytes, drive.capacity);
+    // При ошибке коммита сохраняем оба файла для восстановления.
+    await persistFileChange({
+      ownerId,
+      driveId,
+      replaceContent: { fileId, expectedVersion, blobId, size: bytes.length },
+      audit: buildFileAuditEvent(ownerId, drive, "file.update", file),
+    });
+    await removeUnreferencedBlobs(ownerId, driveId, [oldBlobId]);
+
+    return { content, version: expectedVersion + 1 };
   });
 
 export const downloadFile = (
@@ -514,7 +552,16 @@ const prepareFileChange = (
     (sum, file) => sum + (file.size ?? 0),
     0,
   );
-  checkQuota(records, drive.capacity, incomingBytes);
+  const replacement = change.replaceContent;
+  let replacementDelta = 0;
+  if (replacement) {
+    const current = records.find((file) => file.id === replacement.fileId);
+    if (!current) throw unavailable();
+
+    requireEditableBlobId(current, replacement.expectedVersion);
+    replacementDelta = replacement.size - current.size;
+  }
+  checkQuota(records, drive.capacity, incomingBytes + replacementDelta);
 
   // Новые записи могут ссылаться на папки из того же изменения.
   const newLocations: FileLocation[] = entriesToInsert.map((entry) => ({
@@ -551,17 +598,24 @@ const buildFileAuditEvent = (
   action,
 });
 
-const contentOf = async (
-  ownerId: string,
-  driveId: string,
-  file: FileRecord,
-) => {
+const requireFileBlobId = (file: FileRecord) => {
   if (file.kind !== "file" || !file.blobId) {
     throw new FileOperationError("invalid_input", "Выбери файл");
   }
 
-  return readBlob(ownerId, driveId, file.blobId, file.size);
+  return file.blobId;
 };
+
+const requireEditableBlobId = (file: FileRecord, expectedVersion: number) => {
+  const blobId = requireFileBlobId(file);
+  if (file.version !== expectedVersion) throw versionConflict();
+
+  assertTextSize(file.size);
+  return blobId;
+};
+
+const contentOf = (ownerId: string, driveId: string, file: FileRecord) =>
+  readBlob(ownerId, driveId, requireFileBlobId(file), file.size);
 
 const removeUnreferencedBlobs = async (
   ownerId: string,

@@ -66,6 +66,11 @@ export const createFileSchema = z
       path: ["name"],
     },
   );
+export const updateFileContentSchema = z.object({
+  content: textContentSchema,
+  expectedVersion: z.number().int().positive().max(2_147_483_647),
+});
+
 export const archiveFileSchema = z.object({
   name: fileNameSchema.refine(
     (name) => name.toLowerCase().endsWith(".zip"),
@@ -74,5 +79,6 @@ export const archiveFileSchema = z.object({
 });
 export const extractFileSchema = z.object({ name: fileNameSchema });
 export type CreateFileInput = z.infer<typeof createFileSchema>;
+export type UpdateFileContentInput = z.infer<typeof updateFileContentSchema>;
 export type ArchiveFileInput = z.infer<typeof archiveFileSchema>;
 export type ExtractFileInput = z.infer<typeof extractFileSchema>;

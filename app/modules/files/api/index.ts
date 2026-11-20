@@ -2,6 +2,7 @@ import type {
   ArchiveFileInput,
   CreateFileInput,
   ExtractFileInput,
+  UpdateFileContentInput,
 } from "#shared/schemas/files";
 import type { FileContent } from "#shared/types/files";
 import { httpClient } from "@/lib/api";
@@ -22,6 +23,17 @@ export const removeFile = (driveId: string, fileId: string) =>
 
 export const getFileContent = (driveId: string, fileId: string) =>
   httpClient<FileContent>(`${item(driveId, fileId)}/content`);
+
+export const patchFileContent = (
+  driveId: string,
+  fileId: string,
+  body: UpdateFileContentInput,
+) =>
+  httpClient<FileContent>(`${item(driveId, fileId)}/content`, {
+    method: "PATCH",
+    body,
+    headers,
+  });
 
 export const postUpload = (driveId: string, file: File, parentId?: string) =>
   httpClient(`${base(driveId)}/upload`, {

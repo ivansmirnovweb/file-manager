@@ -2,6 +2,7 @@ export type FileErrorCode =
   | "not_found"
   | "invalid_input"
   | "name_conflict"
+  | "version_conflict"
   | "quota_exceeded"
   | "limit_exceeded"
   | "unsupported_format"
@@ -19,3 +20,9 @@ export class FileOperationError extends Error {
 }
 export const unavailable = () =>
   new FileOperationError("not_found", "Файл, папка или диск не найдены");
+
+export const versionConflict = () =>
+  new FileOperationError(
+    "version_conflict",
+    "Файл уже изменился. Загрузи актуальную версию.",
+  );

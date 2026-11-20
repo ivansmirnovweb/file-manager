@@ -295,6 +295,7 @@ const viewable = (entry: FileEntry) =>
       :drive-id="driveId"
       :file="viewer"
       @close="viewer = undefined"
+      @completed="refreshFilesAndDrives"
     />
   </section>
 </template>

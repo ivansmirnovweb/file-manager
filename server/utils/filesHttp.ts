@@ -12,6 +12,7 @@ const FILE_ERROR_STATUSES: Record<FileErrorCode, number> = {
   not_found: 404,
   invalid_input: 400,
   name_conflict: 409,
+  version_conflict: 409,
   quota_exceeded: 413,
   limit_exceeded: 413,
   unsupported_format: 415,

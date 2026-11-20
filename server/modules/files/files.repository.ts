@@ -1,6 +1,7 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../database";
 import { auditEvents, drives, files } from "../../database/schema";
+import { versionConflict } from "./files.errors";
 
 export type FileRecord = typeof files.$inferSelect;
 export type NewFileRecord = typeof files.$inferInsert & Pick<FileRecord, "id">;
@@ -12,6 +13,12 @@ export type FilesSnapshot = {
 export type FileChange = {
   insert?: NewFileRecord[];
   remove?: string[];
+  replaceContent?: {
+    fileId: string;
+    expectedVersion: number;
+    blobId: string;
+    size: number;
+  };
   audit: AuditRecord;
 };
 
@@ -48,6 +55,7 @@ export const commitFileChange = async (
     const {
       insert: entriesToInsert,
       remove: idsToRemove,
+      replaceContent,
       audit: auditEvent,
     } = prepareChange({ drive, records });
 
@@ -58,6 +66,26 @@ export const commitFileChange = async (
       await tx
         .delete(files)
         .where(and(eq(files.driveId, driveId), inArray(files.id, idsToRemove)));
+    }
+    if (replaceContent) {
+      const { fileId, expectedVersion, blobId, size } = replaceContent;
+      const [updated] = await tx
+        .update(files)
+        .set({
+          blobId,
+          size,
+          updatedAt: new Date(),
+          version: sql`${files.version} + 1`,
+        })
+        .where(
+          and(
+            eq(files.driveId, driveId),
+            eq(files.id, fileId),
+            eq(files.version, expectedVersion),
+          ),
+        )
+        .returning({ id: files.id });
+      if (!updated) throw versionConflict();
     }
 
     await tx.insert(auditEvents).values(auditEvent);
