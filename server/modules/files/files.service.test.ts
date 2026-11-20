@@ -8,9 +8,12 @@ import {
   type FileRecord,
 } from "./files.repository";
 import {
+  createFile,
+  deleteFile,
   downloadFile,
   readFileContent,
   updateFileContent,
+  uploadFile,
 } from "./files.service";
 import { publishBlob, readBlob, removeBlob } from "./files.storage";
 
@@ -53,18 +56,225 @@ const save = (content: string, expectedVersion = 1) =>
     expectedVersion,
   });
 
-describe("updateFileContent", () => {
-  beforeEach(() => {
-    jest.resetAllMocks();
-    jest.mocked(findDriveById).mockResolvedValue(drive);
-    jest.mocked(findFiles).mockResolvedValue([file]);
-    jest.mocked(publishBlob).mockResolvedValue("new-blob");
-    jest.mocked(isBlobReferenced).mockResolvedValue(false);
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(findDriveById).mockResolvedValue(drive);
+  jest.mocked(findFiles).mockResolvedValue([file]);
+  jest.mocked(publishBlob).mockResolvedValue("new-blob");
+  jest.mocked(isBlobReferenced).mockResolvedValue(false);
+  jest.mocked(commitFileChange).mockImplementation(async (_, __, prepare) => {
+    prepare({ drive, records: [file] });
+  });
+});
+
+describe("createFile and readFileContent", () => {
+  it("stores UTF-8 bytes and prepares metadata together with the creation audit", async () => {
+    const name = "заметка.txt";
+    const content = "Привет!";
+    const bytes = Buffer.from(content, "utf8");
     jest.mocked(commitFileChange).mockImplementation(async (_, __, prepare) => {
-      prepare({ drive, records: [file] });
+      const change = prepare({ drive, records: [file] });
+      const [entry] = change.insert ?? [];
+
+      expect(change.insert).toHaveLength(1);
+      expect(entry).toMatchObject({
+        id: expect.any(String),
+        driveId: drive.id,
+        name,
+        kind: "file",
+        size: bytes.length,
+        blobId: "new-blob",
+      });
+      expect(change.audit).toMatchObject({
+        action: "file.create",
+        fileId: entry?.id,
+        userId: drive.ownerId,
+      });
     });
+
+    await createFile(drive.ownerId, drive.id, { kind: "txt", name, content });
+
+    expect(publishBlob).toHaveBeenCalledWith(
+      drive.ownerId,
+      drive.id,
+      bytes,
+      drive.capacity,
+    );
+    expect(commitFileChange).toHaveBeenCalledTimes(1);
   });
 
+  it("returns the original text and stored version and records the read", async () => {
+    const content = "Строка\nвторая";
+    const bytes = Buffer.from(content, "utf8");
+    const storedFile = { ...file, size: bytes.length, version: 4 };
+    jest.mocked(findFiles).mockResolvedValue([storedFile]);
+    jest.mocked(readBlob).mockResolvedValue(bytes);
+
+    await expect(
+      readFileContent(drive.ownerId, drive.id, file.id),
+    ).resolves.toEqual({
+      content,
+      version: storedFile.version,
+    });
+
+    expect(readBlob).toHaveBeenCalledWith(
+      drive.ownerId,
+      drive.id,
+      file.blobId,
+      bytes.length,
+    );
+    expect(recordFileAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "file.read",
+        fileId: file.id,
+        userId: drive.ownerId,
+      }),
+    );
+  });
+});
+
+describe("uploadFile and downloadFile", () => {
+  it("preserves invalid JSON bytes for download while rejecting text preview", async () => {
+    const name = "данные.json";
+    const bytes = Buffer.from('{"ключ":', "utf8");
+    let uploadedId = "";
+    jest
+      .mocked(publishBlob)
+      .mockImplementation(async (_, __, incomingBytes) => {
+        jest.mocked(readBlob).mockResolvedValue(Buffer.from(incomingBytes));
+        return "uploaded-blob";
+      });
+    jest.mocked(commitFileChange).mockImplementation(async (_, __, prepare) => {
+      const change = prepare({ drive, records: [file] });
+      const [entry] = change.insert ?? [];
+      if (!entry) throw new Error("Missing uploaded file metadata");
+
+      expect(entry).toMatchObject({
+        name,
+        size: bytes.length,
+        blobId: "uploaded-blob",
+      });
+      expect(change.audit).toMatchObject({
+        action: "file.upload",
+        fileId: entry.id,
+      });
+      uploadedId = entry.id;
+      jest.mocked(findFiles).mockResolvedValue([file, { ...file, ...entry }]);
+    });
+
+    await uploadFile(
+      drive.ownerId,
+      drive.id,
+      undefined,
+      name,
+      Buffer.from(bytes),
+    );
+
+    expect(publishBlob).toHaveBeenCalledWith(
+      drive.ownerId,
+      drive.id,
+      bytes,
+      drive.capacity,
+    );
+    expect(commitFileChange).toHaveBeenCalledTimes(1);
+    await expect(
+      readFileContent(drive.ownerId, drive.id, uploadedId),
+    ).rejects.toMatchObject({
+      code: "invalid_content",
+    });
+    expect(recordFileAudit).not.toHaveBeenCalled();
+    await expect(
+      downloadFile(drive.ownerId, drive.id, uploadedId),
+    ).resolves.toEqual({ name, bytes });
+    expect(readBlob).toHaveBeenLastCalledWith(
+      drive.ownerId,
+      drive.id,
+      "uploaded-blob",
+      bytes.length,
+    );
+    expect(recordFileAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "file.download",
+        fileId: uploadedId,
+      }),
+    );
+  });
+});
+
+describe("deleteFile", () => {
+  it("removes an unreferenced blob after committing deletion and audit", async () => {
+    jest.mocked(commitFileChange).mockImplementation(async (_, __, prepare) => {
+      const change = prepare({ drive, records: [file] });
+      expect(change.remove).toEqual([file.id]);
+      expect(change.audit).toMatchObject({
+        action: "file.delete",
+        fileId: file.id,
+      });
+
+      // Даём сервису продолжить, если он пропустил ожидание коммита.
+      await Promise.resolve();
+      expect(isBlobReferenced).not.toHaveBeenCalled();
+      expect(removeBlob).not.toHaveBeenCalled();
+    });
+
+    await deleteFile(drive.ownerId, drive.id, file.id);
+
+    expect(commitFileChange).toHaveBeenCalledTimes(1);
+    expect(isBlobReferenced).toHaveBeenCalledWith(file.blobId);
+    expect(removeBlob).toHaveBeenCalledWith(
+      drive.ownerId,
+      drive.id,
+      file.blobId,
+    );
+    expect(
+      jest.mocked(isBlobReferenced).mock.invocationCallOrder[0],
+    ).toBeLessThan(jest.mocked(removeBlob).mock.invocationCallOrder[0]);
+  });
+
+  it("keeps the blob when the deletion commit fails", async () => {
+    const failure = new Error("commit failed");
+    jest.mocked(commitFileChange).mockRejectedValueOnce(failure);
+
+    await expect(deleteFile(drive.ownerId, drive.id, file.id)).rejects.toBe(
+      failure,
+    );
+
+    expect(isBlobReferenced).not.toHaveBeenCalled();
+    expect(removeBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe("file ownership", () => {
+  it.each([
+    ["read", readFileContent],
+    ["download", downloadFile],
+    ["delete", deleteFile],
+  ] as const)(
+    "rejects %s for another user's drive before accessing files",
+    async (_, operation) => {
+      const otherOwnerId = "other-owner";
+      jest.mocked(findDriveById).mockImplementation(async (id, ownerId) => {
+        const [ownedDrive] = [drive].filter(
+          (candidate) => candidate.id === id && candidate.ownerId === ownerId,
+        );
+        return ownedDrive;
+      });
+
+      await expect(
+        operation(otherOwnerId, drive.id, file.id),
+      ).rejects.toMatchObject({ code: "not_found" });
+
+      expect(findDriveById).toHaveBeenCalledWith(drive.id, otherOwnerId);
+      expect(findFiles).not.toHaveBeenCalled();
+      expect(readBlob).not.toHaveBeenCalled();
+      expect(removeBlob).not.toHaveBeenCalled();
+      expect(recordFileAudit).not.toHaveBeenCalled();
+      expect(commitFileChange).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("updateFileContent", () => {
   it.each([
     ["file.txt", ""],
     ["file.txt", "я".repeat(MAX_TEXT_BYTES / 2)],
