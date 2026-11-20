@@ -10,7 +10,15 @@ const { data, status, error, refresh, clear } = useAsyncData(
   () => getFileContent(props.driveId, props.file.id),
   { server: false, getCachedData: () => undefined },
 );
+const isLoading = computed(
+  () => status.value === "pending" || status.value === "idle",
+);
+
 onBeforeUnmount(clear);
+
+const onOpenChange = (open: boolean) => {
+  if (!open) emit("close");
+};
 </script>
 
 <template>
@@ -18,19 +26,12 @@ onBeforeUnmount(clear);
     :open="true"
     :title="file.name"
     :ui="{ content: 'sm:max-w-4xl' }"
-    @update:open="
-      (open) => {
-        if (!open) emit('close');
-      }
-    "
+    @update:open="onOpenChange"
   >
     <template #body>
       <div class="space-y-4">
         <p class="text-sm text-muted">Только просмотр · UTF-8 · до 1 МиБ</p>
-        <USkeleton
-          v-if="status === 'pending' || status === 'idle'"
-          class="h-80 w-full"
-        />
+        <USkeleton v-if="isLoading" class="h-80 w-full" />
         <template v-else-if="error">
           <UAlert color="error" :description="fileErrorMessage(error)" />
           <UButton color="neutral" variant="outline" @click="refresh()">

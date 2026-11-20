@@ -69,11 +69,14 @@ describe("validateText", () => {
     );
   });
 
-  it("rejects unsupported extensions even when the content is valid XML", () => {
-    expect(() => validateText("notes.yaml", Buffer.from("<note/>"))).toThrow(
-      expect.objectContaining({ code: "unsupported_format" }),
-    );
-  });
+  it.each(["notes.yaml", "xml"])(
+    "rejects %s even with valid XML content",
+    (name) => {
+      expect(() => validateText(name, Buffer.from("<note/>"))).toThrow(
+        expect.objectContaining({ code: "unsupported_format" }),
+      );
+    },
+  );
 
   it("rejects text above the byte limit", () => {
     const text = "я".repeat(MAX_TEXT_BYTES / 2 + 1);

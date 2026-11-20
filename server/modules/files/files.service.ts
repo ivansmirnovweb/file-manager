@@ -27,7 +27,7 @@ import {
   readBlob,
   removeBlob,
 } from "./files.storage";
-import { validateText } from "./helpers/validateText";
+import { assertTextSize, validateText } from "./helpers/validateText";
 import {
   createArchive,
   extractArchive,
@@ -77,6 +77,8 @@ export const readFileContent = (
 ) =>
   withDriveLock(driveId, async () => {
     const { drive, file } = await loadFileEntry(ownerId, driveId, fileId);
+    assertTextSize(file.size);
+
     const bytes = await contentOf(ownerId, driveId, file);
     const content = validateText(file.name, bytes);
 

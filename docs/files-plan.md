@@ -9,7 +9,7 @@
 ## 1. Создание и просмотр
 
 - [x] **Разобрать `validateText`.** Проверили размер, UTF‑8, синтаксис и вложенность JSON/XML, запрет DTD. На последнем прогоне прошли все 16 тестов хелпера. [Хелпер и тесты](../server/modules/files/helpers/validateText)
-- [ ] **Пройти создание от формы до записи.** Проследить `CreateFileModal` → `postFile` → `readFileJson` → `createFile`. Разобрать сериализацию HTTP-запроса, валидацию Zod, преобразование текста в байты, квоту и запись в аудит. [Форма](../app/modules/files/components/CreateFileModal.vue), [серверный обработчик](../server/api/drives/[id]/files/index.post.ts)
+- [x] **Пройти создание от формы до записи.** Разобрали `CreateFileModal` → `postFile` → `readFileJson` → `createFile`, включая JSON-запрос, Zod, UTF-8, квоту, запись и аудит. Проследили ответ `201` и обновление списка. Сквозная проверка в браузере ещё не выполнялась. [Форма](../app/modules/files/components/CreateFileModal.vue), [серверный обработчик](../server/api/drives/[id]/files/index.post.ts)
 - [ ] **Пройти просмотр от хранилища до браузера.** Проверить, как сервер находит файл на диске пользователя, читает байты и вызывает `validateText`. В браузере открыть корректные TXT, JSON и XML и убедиться, что содержимое отображается как текст, а ошибка чтения видна пользователю. [Чтение на сервере](../server/modules/files/files.service.ts#L292), [просмотрщик](../app/modules/files/components/FileViewer.vue)
 
 ## 2. Загрузка, скачивание и удаление

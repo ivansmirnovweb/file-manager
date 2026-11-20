@@ -1,6 +1,10 @@
 import { XMLParser } from "fast-xml-parser";
 import { SyntaxValidator } from "fast-xml-validator";
-import { MAX_TEXT_BYTES, MAX_TEXT_DEPTH } from "#shared/schemas/files";
+import {
+  getTextFileFormat,
+  MAX_TEXT_BYTES,
+  MAX_TEXT_DEPTH,
+} from "#shared/schemas/files";
 import { FileOperationError } from "../../files.errors";
 
 const XML_SECTIONS = [
@@ -81,10 +85,9 @@ const validateXml = (text: string) => {
 };
 
 // Определяет формат по расширению файла и отклоняет неподдерживаемые форматы.
-const getTextFormat = (name: string) => {
-  const extension = name.split(".").at(-1)?.toLowerCase();
-  if (extension === "txt" || extension === "json" || extension === "xml")
-    return extension;
+const requireTextFileFormat = (name: string) => {
+  const format = getTextFileFormat(name);
+  if (format !== undefined) return format;
 
   throw new FileOperationError(
     "unsupported_format",
@@ -111,15 +114,21 @@ const decodeText = (bytes: Uint8Array): string => {
   return text;
 };
 
-// Проверяет размер, формат и содержимое файла, затем возвращает декодированный текст.
-export const validateText = (name: string, bytes: Uint8Array): string => {
-  if (bytes.byteLength > MAX_TEXT_BYTES)
+// Проверяет лимит по метаданным или по фактически полученным байтам.
+export const assertTextSize = (size: number) => {
+  if (size > MAX_TEXT_BYTES) {
     throw new FileOperationError(
       "limit_exceeded",
       "Создание и просмотр поддерживают файлы до 1 МиБ",
     );
+  }
+};
 
-  const format = getTextFormat(name);
+// Проверяет размер, формат и содержимое файла, затем возвращает декодированный текст.
+export const validateText = (name: string, bytes: Uint8Array): string => {
+  assertTextSize(bytes.byteLength);
+
+  const format = requireTextFileFormat(name);
   const text = decodeText(bytes);
 
   if (format === "txt") return text;

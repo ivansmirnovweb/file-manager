@@ -7,6 +7,16 @@ export const MAX_ENTRIES = 1000;
 export const MAX_DEPTH = 32;
 export const MAX_TEXT_DEPTH = 64;
 
+const TEXT_FILE_FORMATS = ["txt", "json", "xml"] as const;
+
+export const getTextFileFormat = (name: string) => {
+  const separator = name.lastIndexOf(".");
+  if (separator === -1) return undefined;
+
+  const extension = name.slice(separator + 1).toLowerCase();
+  return TEXT_FILE_FORMATS.find((format) => format === extension);
+};
+
 export const fileNameSchema = z
   .string()
   .min(1, "Укажи имя")
@@ -43,14 +53,14 @@ export const createFileSchema = z
     z.object({
       parentId: z.uuid().optional(),
       name: fileNameSchema,
-      kind: z.enum(["txt", "json", "xml"]),
+      kind: z.enum(TEXT_FILE_FORMATS),
       content: textContentSchema,
     }),
   ])
   .refine(
     (value) =>
       value.kind === "directory" ||
-      value.name.toLowerCase().endsWith(`.${value.kind}`),
+      getTextFileFormat(value.name) === value.kind,
     {
       message: "Расширение должно соответствовать типу файла",
       path: ["name"],

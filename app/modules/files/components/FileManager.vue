@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { MAX_FILE_BYTES, MAX_TEXT_BYTES } from "#shared/schemas/files";
+import {
+  getTextFileFormat,
+  MAX_FILE_BYTES,
+  MAX_TEXT_BYTES,
+} from "#shared/schemas/files";
 import type { FileEntry } from "#shared/types/files";
 import { DRIVES_QUERY_KEY } from "@/modules/drives/api";
 import { fileErrorMessage } from "@/lib/helpers/fileErrorMessage";
@@ -87,7 +91,7 @@ const openOperation = (
 const viewable = (entry: FileEntry) =>
   entry.kind === "file" &&
   entry.size <= MAX_TEXT_BYTES &&
-  /\.(?:txt|json|xml)$/iu.test(entry.name);
+  getTextFileFormat(entry.name) !== undefined;
 </script>
 
 <template>
