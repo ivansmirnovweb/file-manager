@@ -1,18 +1,24 @@
 import { z } from "zod";
 
-const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(
+    z.email("Введите корректный адрес почты").max(254, "Максимум 254 символа"),
+  );
 
 export const signInSchema = z.object({
   email: emailSchema,
-  password: z.string().min(12).max(128),
+  password: z
+    .string()
+    .min(12, "Пароль должен содержать минимум 12 символов")
+    .max(128, "Пароль должен содержать максимум 128 символов"),
 });
 
 export type SignInInput = z.infer<typeof signInSchema>;
 
-export const signUpSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(12).max(128),
-});
+export const signUpSchema = signInSchema;
 
 export type SignUpInput = z.infer<typeof signUpSchema>;
 

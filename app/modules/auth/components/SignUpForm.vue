@@ -4,13 +4,14 @@ import { signUpFormSchema, type SignUpFormInput } from "#shared/schemas/auth";
 import { postSignUp } from "../api";
 
 const errorMessage = ref<string | undefined>(undefined);
+const mounted = useMounted();
 const state = reactive<SignUpFormInput>({
   email: "",
   password: "",
   confirmPassword: "",
 });
 
-const { fetch: refreshSession } = useUserSession();
+const { loggedIn, fetch: refreshSession } = useUserSession();
 
 const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
   errorMessage.value = undefined;
@@ -20,9 +21,18 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
 
     await postSignUp({ email, password });
     await refreshSession();
+    if (!loggedIn.value) {
+      errorMessage.value = "Не удалось загрузить сессию. Обновите страницу.";
+      return;
+    }
     await navigateTo("/app");
-  } catch {
-    errorMessage.value = "Не удалось зарегистрироваться. Попробуй снова.";
+  } catch (error) {
+    const status =
+      error instanceof Error && "status" in error ? error.status : undefined;
+    errorMessage.value =
+      status === 429
+        ? "Слишком много попыток. Попробуйте через минуту."
+        : "Не удалось зарегистрироваться. Попробуйте снова.";
   }
 };
 </script>
@@ -31,7 +41,8 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
   <UForm
     :schema="signUpFormSchema"
     :state="state"
-    class="space-y-4 w-85"
+    :disabled="!mounted"
+    class="w-full max-w-85 space-y-4"
     @submit="onSubmit"
   >
     <UFormField label="Почта" name="email">
@@ -43,7 +54,7 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
       />
     </UFormField>
 
-    <UFormField label="Пароль" name="password">
+    <UFormField label="Пароль" name="password" hint="От 12 до 128 символов">
       <UInput
         v-model="state.password"
         class="w-full"
@@ -61,7 +72,12 @@ const onSubmit = async (event: FormSubmitEvent<SignUpFormInput>) => {
       />
     </UFormField>
 
-    <UAlert v-if="errorMessage" color="error" :description="errorMessage" />
+    <UAlert
+      v-if="errorMessage"
+      role="alert"
+      color="error"
+      :description="errorMessage"
+    />
 
     <UButton
       class="w-full justify-center text-xl"

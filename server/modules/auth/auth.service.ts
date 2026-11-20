@@ -1,9 +1,16 @@
 import type { SignInInput, SignUpInput } from "#shared/schemas/auth";
 
-import { createUser, findUserByEmail } from "./auth.repository";
+import {
+  createUser,
+  findUserByEmail,
+  recordAuthEvent,
+} from "./auth.repository";
 import { isUniqueEmailError } from "./helpers/isUniqueEmailError";
 import { hashUserPassword } from "./helpers/hashUserPassword";
-import { verifyUserPassword } from "./helpers/verifyUserPassword";
+import {
+  dummyPasswordHash,
+  verifyUserPassword,
+} from "./helpers/verifyUserPassword";
 
 export class EmailAlreadyExistsError extends Error {
   constructor() {
@@ -32,26 +39,30 @@ export const signUpUser = async (data: SignUpInput) => {
       throw new EmailAlreadyExistsError();
     }
 
-    throw error;
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error("Could not save account");
   }
 };
 
 export const signInUser = async (data: SignInInput) => {
   const user = await findUserByEmail(data.email);
 
-  if (!user) {
+  const isValidPassword = await verifyUserPassword(
+    user?.passwordHash ?? dummyPasswordHash,
+    data.password,
+  );
+
+  if (!user || !isValidPassword) {
     throw new InvalidCredentialsError();
   }
 
-  const passwordHash = user.passwordHash;
-  const isValidPassword = await verifyUserPassword(passwordHash, data.password);
-
-  if (!isValidPassword) {
-    throw new InvalidCredentialsError();
-  }
+  await recordAuthEvent(user.id, "sign_in");
 
   return {
     id: user.id,
     email: user.email,
   };
 };
+
+export const recordSignOut = (userId: string) =>
+  recordAuthEvent(userId, "sign_out");

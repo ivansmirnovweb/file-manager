@@ -24,6 +24,27 @@ export const users = pgTable("users", {
     .notNull(),
 });
 
+export const authEvents = pgTable(
+  "auth_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    action: text("action", {
+      enum: ["sign_up", "sign_in", "sign_out"],
+    }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "auth_events_valid_action",
+      sql`${table.action} in ('sign_up', 'sign_in', 'sign_out')`,
+    ),
+    index("auth_events_user_time_idx").on(table.userId, table.createdAt),
+  ],
+);
+
 export const drives = pgTable(
   "drives",
   {
