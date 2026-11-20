@@ -1,5 +1,5 @@
 import { extractFileSchema } from "#shared/schemas/files";
-import { extractFile } from "../../../../../modules/files/files.service";
+import { extractFile } from "#server/modules/files/files.service";
 
 export default defineFileHandler(
   async (event, { ownerId, driveId, fileId }) => {

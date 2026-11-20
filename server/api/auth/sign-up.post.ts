@@ -3,7 +3,7 @@ import { signUpSchema } from "#shared/schemas/auth";
 import {
   EmailAlreadyExistsError,
   signUpUser,
-} from "../../modules/auth/auth.service";
+} from "#server/modules/auth/auth.service";
 
 export default defineEventHandler(async (event) => {
   const data = await readValidatedBody(event, (body) =>

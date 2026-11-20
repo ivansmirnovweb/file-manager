@@ -3,7 +3,7 @@ import { signInSchema } from "#shared/schemas/auth";
 import {
   InvalidCredentialsError,
   signInUser,
-} from "../../modules/auth/auth.service";
+} from "#server/modules/auth/auth.service";
 
 export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");

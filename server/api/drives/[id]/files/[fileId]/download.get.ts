@@ -1,5 +1,5 @@
 import { create } from "content-disposition";
-import { downloadFile } from "../../../../../modules/files/files.service";
+import { downloadFile } from "#server/modules/files/files.service";
 
 export default defineFileHandler(
   async (event, { ownerId, driveId, fileId }) => {

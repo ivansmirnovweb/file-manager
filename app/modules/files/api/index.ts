@@ -8,15 +8,21 @@ import { httpClient } from "@/lib/api";
 
 const base = (driveId: string) =>
   `/drives/${encodeURIComponent(driveId)}/files`;
+
 const item = (driveId: string, fileId: string) =>
   `${base(driveId)}/${encodeURIComponent(fileId)}`;
+
 const headers = { "X-File-Manager-Request": "1" };
+
 export const postFile = (driveId: string, body: CreateFileInput) =>
   httpClient(base(driveId), { method: "POST", body, headers });
+
 export const removeFile = (driveId: string, fileId: string) =>
   httpClient(item(driveId, fileId), { method: "DELETE", headers });
+
 export const getFileContent = (driveId: string, fileId: string) =>
   httpClient<FileContent>(`${item(driveId, fileId)}/content`);
+
 export const postUpload = (driveId: string, file: File, parentId?: string) =>
   httpClient(`${base(driveId)}/upload`, {
     method: "POST",
@@ -24,6 +30,7 @@ export const postUpload = (driveId: string, file: File, parentId?: string) =>
     query: { parentId, name: file.name },
     body: file,
   });
+
 export const postArchive = (
   driveId: string,
   fileId: string,
@@ -34,6 +41,7 @@ export const postArchive = (
     headers,
     body,
   });
+
 export const postExtract = (
   driveId: string,
   fileId: string,
@@ -44,6 +52,7 @@ export const postExtract = (
     headers,
     body,
   });
+
 export const getFileDownload = (driveId: string, fileId: string) =>
   httpClient<Blob>(`${item(driveId, fileId)}/download`, {
     responseType: "blob",

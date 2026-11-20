@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { directoryQuerySchema, fileNameSchema } from "#shared/schemas/files";
-import { uploadFile } from "../../../../modules/files/files.service";
+import { uploadFile } from "#server/modules/files/files.service";
 
 export default defineFilesHandler(async (event, { ownerId, driveId }) => {
   const { parentId, name } = await getValidatedQuery(event, (query) =>

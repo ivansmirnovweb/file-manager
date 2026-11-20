@@ -1,46 +1,51 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
-import type { ComputedRef } from "vue";
 import { createFileSchema, type CreateFileInput } from "#shared/schemas/files";
 import { fileErrorMessage } from "@/lib/helpers/fileErrorMessage";
 import { postFile } from "../api";
 
-const props = defineProps<{ driveId: string; parentId?: string }>();
-const isOpen = defineModel<boolean>("open", { required: true });
-const emit = defineEmits<{ completed: [] }>();
-const form = useTemplateRef("form");
-const isLoading: ComputedRef<boolean> = computed(
-  () => form.value?.loading ?? false,
-);
-const errorMessage = ref<string | undefined>(undefined);
-const state = reactive<CreateFileInput>({
-  name: "Новый файл.txt",
-  kind: "txt",
-  content: "",
-});
-const kinds = [
+const FILE_KIND_OPTIONS = [
   { label: "Текстовый файл", value: "txt" },
   { label: "JSON", value: "json" },
   { label: "XML", value: "xml" },
   { label: "Папка", value: "directory" },
 ];
+
+const FILE_KIND_DEFAULTS = {
+  txt: { name: "Новый файл.txt", content: "" },
+  json: { name: "Новый файл.json", content: "{}" },
+  xml: { name: "Новый файл.xml", content: "<root/>" },
+  directory: { name: "Новая папка", content: undefined },
+} satisfies Record<
+  CreateFileInput["kind"],
+  Pick<CreateFileInput, "name" | "content">
+>;
+
+const props = defineProps<{ driveId: string; parentId?: string }>();
+const isOpen = defineModel<boolean>("open", { required: true });
+const emit = defineEmits<{ completed: [] }>();
+
+const state = reactive<CreateFileInput>({
+  kind: "txt",
+  ...FILE_KIND_DEFAULTS.txt,
+});
+const errorMessage = ref<string | undefined>(undefined);
+const form = useTemplateRef<{ loading: boolean }>("form");
+
+const isLoading = computed<boolean>(() => form.value?.loading ?? false);
+
 watch(
   () => state.kind,
   (kind) => {
-    state.name = kind === "directory" ? "Новая папка" : `Новый файл.${kind}`;
-    state.content =
-      kind === "directory"
-        ? undefined
-        : kind === "json"
-          ? "{}"
-          : kind === "xml"
-            ? "<root/>"
-            : "";
+    const { name, content } = FILE_KIND_DEFAULTS[kind];
+    state.name = name;
+    state.content = content;
   },
 );
 watch(isOpen, (open) => {
   if (open) errorMessage.value = undefined;
 });
+
 const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
   errorMessage.value = undefined;
   try {
@@ -71,7 +76,7 @@ const onSubmit = async (event: FormSubmitEvent<CreateFileInput>) => {
         <UFormField label="Тип" name="kind">
           <USelect
             v-model="state.kind"
-            :items="kinds"
+            :items="FILE_KIND_OPTIONS"
             class="w-full"
             :disabled="isLoading"
           />

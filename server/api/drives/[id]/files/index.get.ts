@@ -1,5 +1,5 @@
 import { directoryQuerySchema } from "#shared/schemas/files";
-import { listDirectory } from "../../../../modules/files/files.service";
+import { listDirectory } from "#server/modules/files/files.service";
 
 export default defineFilesHandler(async (event, { ownerId, driveId }) => {
   const { parentId } = await getValidatedQuery(event, (query) =>

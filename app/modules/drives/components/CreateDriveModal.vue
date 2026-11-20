@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
-import type { ComputedRef } from "vue";
 
 import {
   createDriveSchema,
@@ -13,10 +12,8 @@ const isOpen = defineModel<boolean>("open", {
   required: true,
 });
 
-const form = useTemplateRef("form");
-const isLoading: ComputedRef<boolean> = computed(
-  () => form.value?.loading ?? false,
-);
+const form = useTemplateRef<{ loading: boolean }>("form");
+const isLoading = computed<boolean>(() => form.value?.loading ?? false);
 const errorMessage = ref<string | undefined>(undefined);
 
 const state = reactive<CreateDriveInput>({

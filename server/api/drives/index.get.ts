@@ -1,4 +1,4 @@
-import { listUserDrives } from "../../modules/drives/drives.service";
+import { listUserDrives } from "#server/modules/drives/drives.service";
 
 export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event);

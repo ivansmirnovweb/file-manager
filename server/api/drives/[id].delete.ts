@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   deleteUserDrive,
   DriveNotFoundError,
-} from "../../modules/drives/drives.service";
+} from "#server/modules/drives/drives.service";
 
 export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event);
