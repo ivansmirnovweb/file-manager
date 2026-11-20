@@ -4,7 +4,7 @@
 
 - Local-first educational file manager built with Nuxt 4, Vue 3, TypeScript, Nuxt UI, Nitro, PostgreSQL, Drizzle ORM, Zod, `nuxt-auth-utils` and Argon2id.
 - Package manager: pnpm. The CI workflow uses Node.js 24.
-- See [README.md](README.md) for setup, test commands and storage operation. Use the source code and current requirements to verify behavior.
+- See [SPEC.md](SPEC.md) for the original assignment requirements and [README.md](README.md) for the project's implementation, setup and operation. Verify current behavior against the source code.
 - Keep task lists, feature status and work-in-progress notes in their dedicated locations.
 
 ## Module architecture
