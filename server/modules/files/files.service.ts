@@ -112,17 +112,19 @@ export const deleteFile = (ownerId: string, driveId: string, fileId: string) =>
       driveId,
       fileId,
     );
-    const removed = descendants(index, file);
-    const removedIds = removed.map((entry) => entry.id);
-    const blobIds = removed.map((entry) => entry.blobId);
+    const entriesToDelete = descendants(index, file);
+    const idsToDelete = entriesToDelete.map((entry) => entry.id);
+    const candidateBlobIds = entriesToDelete.map((entry) => entry.blobId);
 
     await persistFileChange({
       ownerId,
       driveId,
-      remove: removedIds,
+      remove: idsToDelete,
       audit: buildFileAuditEvent(ownerId, drive, "file.delete", file),
     });
-    await cleanBlobs(ownerId, driveId, blobIds);
+
+    // Удаляем содержимое только после подтверждения транзакции.
+    await removeUnreferencedBlobs(ownerId, driveId, candidateBlobIds);
   });
 
 export const listDirectory = (
@@ -561,20 +563,20 @@ const contentOf = async (
   return readBlob(ownerId, driveId, file.blobId, file.size);
 };
 
-const cleanBlobs = async (
+const removeUnreferencedBlobs = async (
   ownerId: string,
   driveId: string,
-  blobs: (string | null)[],
+  candidateBlobIds: (string | null)[],
 ) => {
-  for (const blob of blobs) {
-    if (!blob) continue;
+  for (const blobId of candidateBlobIds) {
+    if (!blobId) continue;
     try {
-      const referenced = await isBlobReferenced(blob);
+      const referenced = await isBlobReferenced(blobId);
       if (referenced) continue;
 
-      await removeBlob(ownerId, driveId, blob);
+      await removeBlob(ownerId, driveId, blobId);
     } catch {
-      console.warn("Deferred removal of an unreferenced Files blob");
+      console.warn("Files blob cleanup failed", { driveId, blobId });
     }
   }
 };

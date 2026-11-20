@@ -49,7 +49,10 @@ watch(parentId, () => {
 const refreshFilesAndDrives = async () => {
   await Promise.all([refresh(), refreshNuxtData(DRIVES_QUERY_KEY)]);
 };
-const run = async (action: () => Promise<unknown>, refreshAfter = true) => {
+const run = async (
+  action: () => Promise<unknown>,
+  { refreshAfter = true }: { refreshAfter?: boolean } = {},
+) => {
   if (busy.value) return;
   busy.value = true;
   message.value = undefined;
@@ -62,7 +65,7 @@ const run = async (action: () => Promise<unknown>, refreshAfter = true) => {
     busy.value = false;
   }
 };
-const upload = async (file: File | null | undefined) => {
+const onUploadSelected = async (file: File | null | undefined) => {
   if (!file || busy.value) return;
   // Let UFileUpload observe the selected value before clearing it, including on validation errors.
   await nextTick();
@@ -76,6 +79,11 @@ const upload = async (file: File | null | undefined) => {
     uploadedFile.value = null;
   }
 };
+const onDownload = (entry: FileEntry) =>
+  run(() => downloadFileToComputer(props.driveId, entry.id, entry.name), {
+    refreshAfter: false,
+  });
+
 const openOperation = (
   entry: FileEntry,
   action: "delete" | "archive" | "extract",
@@ -135,7 +143,7 @@ const viewable = (entry: FileEntry) =>
         :dropzone="false"
         :preview="false"
         :disabled="listingBusy || !!error"
-        @update:model-value="upload"
+        @update:model-value="onUploadSelected"
       >
         <template #default="{ open }">
           <UButton
@@ -227,12 +235,7 @@ const viewable = (entry: FileEntry) =>
             color="neutral"
             variant="ghost"
             :disabled="busy"
-            @click="
-              run(
-                () => downloadFileToComputer(driveId, entry.id, entry.name),
-                false,
-              )
-            "
+            @click="onDownload(entry)"
             >Скачать</UButton
           >
           <UButton

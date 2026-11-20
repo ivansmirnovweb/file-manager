@@ -54,6 +54,4 @@ export const postExtract = (
   });
 
 export const getFileDownload = (driveId: string, fileId: string) =>
-  httpClient<Blob>(`${item(driveId, fileId)}/download`, {
-    responseType: "blob",
-  });
+  httpClient<Blob>(`${item(driveId, fileId)}/download`);

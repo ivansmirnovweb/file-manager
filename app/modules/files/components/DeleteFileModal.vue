@@ -15,15 +15,18 @@ const onDelete = async () => {
   if (isLoading.value) return;
   isLoading.value = true;
   errorMessage.value = undefined;
+
   try {
     await removeFile(props.driveId, props.file.id);
-    isOpen.value = false;
-    emit("completed");
   } catch (error) {
     errorMessage.value = fileErrorMessage(error);
+    return;
   } finally {
     isLoading.value = false;
   }
+
+  isOpen.value = false;
+  emit("completed");
 };
 </script>
 
