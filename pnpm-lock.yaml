@@ -31,6 +31,9 @@ importers:
       fast-xml-parser:
         specifier: ^5.11.2
         version: 5.11.2
+      fast-xml-validator:
+        specifier: 1.4.2
+        version: 1.4.2
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -2035,10 +2038,28 @@ packages:
       "@emnapi/core": ^1.7.1 || ^2.0.0-alpha.4
       "@emnapi/runtime": ^1.7.1 || ^2.0.0-alpha.4
 
+  "@nodable/base-output-builder@2.0.1":
+    resolution:
+      {
+        integrity: sha512-dZ5tRk1YEjKjwEJh/xcPlKWfuuuILj7Nqltlswm4GImQ4pFX94wF83UJ+0Q1YLCTlw8czA7yTGOTbX3++mfbTw==,
+      }
+
+  "@nodable/compact-builder@2.0.1":
+    resolution:
+      {
+        integrity: sha512-DyDr1Fo2HW2gXF1AdFHM1X7sGK8Fx7zd+P4bveXymOWyP6kn9HXhtSxBDpTAmGvafQb/pBlQVAPhH8haHv//yA==,
+      }
+
   "@nodable/entities@3.1.0":
     resolution:
       {
         integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==,
+      }
+
+  "@nodable/flexible-xml-parser@1.11.4":
+    resolution:
+      {
+        integrity: sha512-KzMTEsfLL9OQL7E7TWVM+8dXpwuhteW8jCrmaT+mQaE4NlZhs6AHzfkpY4kTT0qVSeV/lDPKRJW63QwiYjG+kA==,
       }
 
   "@nodelib/fs.scandir@2.1.5":
@@ -5531,6 +5552,12 @@ packages:
         integrity: sha512-ugFTXCtDZunbzasqBxrK93Ik/DRYsO6S/fedkWEMKqt04xZ4csmnmwGDBAb07QWNaGMAmnTIemsYZCksjATwsA==,
       }
 
+  detailed-xml-validator@2.2.0:
+    resolution:
+      {
+        integrity: sha512-dffr/kTqIqq2BpybOEddhQRF1KBQcLdKHww9/urAKwZC1+epDnPnbT5IOb0ffCT4QTioAvKYEsojXeOYk030UQ==,
+      }
+
   detect-indent@7.0.2:
     resolution:
       {
@@ -6364,6 +6391,12 @@ packages:
       }
     hasBin: true
 
+  fast-xml-validator@1.4.2:
+    resolution:
+      {
+        integrity: sha512-dN1Z5tBDxhJ1e8ccerKI+MWdwZ8oUWhWTSYISFeHKUOzlaZrwnwxcHKN3d7R9IOqtCtk6ynbEiZhjo/8RtDwIA==,
+      }
+
   fastq@1.20.3:
     resolution:
       {
@@ -7093,6 +7126,12 @@ packages:
     resolution:
       {
         integrity: sha512-HgbIHPBH0KHHCcjLfGsCvhtPTVxjaAZlXjwdz7/GQC40SjSe4sfQsar8J5VFo8JOSbarkpV0OLG95bbaNd9aAQ==,
+      }
+
+  is-unsafe@2.0.3:
+    resolution:
+      {
+        integrity: sha512-ZBllczCCO267vgdFb6Tq3pv+LhHaCiGMdr+ZsuL+OopruAg7S+3ZDs1vD0RPC0uSrkjzbraxaGjtX1YBxjPeFQ==,
       }
 
   is-wsl@3.1.1:
@@ -9908,6 +9947,12 @@ packages:
         integrity: sha512-rDG3Ah4TV0k1hWvLSzkZtMmLN9+eS+h3knq4MP6A42Y3Yh5qGNnOUs1jJkoSr8FG5dsL28c7KgkIBzSEykqtuw==,
       }
 
+  strnum@2.5.1:
+    resolution:
+      {
+        integrity: sha512-UM4nTLWzQiDBseVxUGxN0wJzIk0UU89Qi7pKXz9qISo+lhviJikTuikBsK/oFRlpvYHvSdz0TVoLyQ+sEpYwxA==,
+      }
+
   structured-clone-es@2.0.1:
     resolution:
       {
@@ -12286,7 +12331,26 @@ snapshots:
       "@tybys/wasm-util": 0.10.4
     optional: true
 
+  "@nodable/base-output-builder@2.0.1":
+    dependencies:
+      "@nodable/entities": 3.1.0
+      is-unsafe: 2.0.3
+      path-expression-matcher: 1.6.2
+      strnum: 2.5.1
+
+  "@nodable/compact-builder@2.0.1":
+    dependencies:
+      "@nodable/base-output-builder": 2.0.1
+      path-expression-matcher: 1.6.2
+
   "@nodable/entities@3.1.0": {}
+
+  "@nodable/flexible-xml-parser@1.11.4":
+    dependencies:
+      "@nodable/base-output-builder": 2.0.1
+      "@nodable/compact-builder": 2.0.1
+      path-expression-matcher: 1.6.2
+      xml-naming: 0.3.0
 
   "@nodelib/fs.scandir@2.1.5":
     dependencies:
@@ -14864,6 +14928,12 @@ snapshots:
 
   destr@2.0.5: {}
 
+  detailed-xml-validator@2.2.0:
+    dependencies:
+      "@nodable/base-output-builder": 2.0.1
+      "@nodable/compact-builder": 2.0.1
+      "@nodable/flexible-xml-parser": 1.11.4
+
   detect-indent@7.0.2: {}
 
   detect-libc@2.1.2: {}
@@ -15431,6 +15501,12 @@ snapshots:
       strnum: 2.4.2
       xml-naming: 0.3.0
 
+  fast-xml-validator@1.4.2:
+    dependencies:
+      detailed-xml-validator: 2.2.0
+      path-expression-matcher: 1.6.2
+      xml-naming: 0.3.0
+
   fastq@1.20.3:
     dependencies:
       reusify: 1.1.0
@@ -15845,6 +15921,8 @@ snapshots:
   is-stream@3.0.0: {}
 
   is-unsafe@2.0.2: {}
+
+  is-unsafe@2.0.3: {}
 
   is-wsl@3.1.1:
     dependencies:
@@ -17920,6 +17998,10 @@ snapshots:
       js-tokens: 10.0.0
 
   strnum@2.4.2:
+    dependencies:
+      anynum: 1.0.1
+
+  strnum@2.5.1:
     dependencies:
       anynum: 1.0.1
 

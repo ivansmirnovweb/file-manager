@@ -5,6 +5,7 @@ export const MAX_TEXT_BYTES = 1024 * 1024;
 export const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 export const MAX_ENTRIES = 1000;
 export const MAX_DEPTH = 32;
+export const MAX_TEXT_DEPTH = 64;
 
 export const fileNameSchema = z
   .string()

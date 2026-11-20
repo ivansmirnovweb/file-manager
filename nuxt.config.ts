@@ -1,8 +1,15 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+const excludeUnitTests = { exclude: ["../**/*.test.ts"] };
+
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
   devtools: { enabled: true },
   modules: ["@nuxt/ui", "@nuxt/eslint", "@vueuse/nuxt", "nuxt-auth-utils"],
+  typescript: {
+    appTsConfig: excludeUnitTests,
+    serverTsConfig: excludeUnitTests,
+    sharedTsConfig: excludeUnitTests,
+  },
   eslint: {
     config: {
       import: true,

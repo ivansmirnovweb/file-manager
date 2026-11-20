@@ -27,7 +27,7 @@ import {
   readBlob,
   removeBlob,
 } from "./files.storage";
-import { validateText } from "./helpers/text";
+import { validateText } from "./helpers/validateText";
 import {
   createArchive,
   extractArchive,
