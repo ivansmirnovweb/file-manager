@@ -1,18 +1,10 @@
 <script setup lang="ts">
 import { postSignOut } from "../api";
 
-const isLoading = ref<boolean>(false);
-
 const { user, fetch: refreshSession } = useUserSession();
 const toast = useToast();
 
 const onSignOut = async () => {
-  if (isLoading.value) {
-    return;
-  }
-
-  isLoading.value = true;
-
   try {
     await postSignOut();
     await refreshSession();
@@ -23,8 +15,6 @@ const onSignOut = async () => {
       description: "Попробуй снова",
       color: "error",
     });
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -42,8 +32,7 @@ const onSignOut = async () => {
       color="neutral"
       variant="outline"
       class="shrink-0"
-      :loading="isLoading"
-      :disabled="isLoading"
+      loading-auto
       @click="onSignOut"
     >
       Выйти

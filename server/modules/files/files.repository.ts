@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../database";
 import { auditEvents, drives, files } from "../../database/schema";
+import { versionConflict } from "./files.errors";
 
 export type FileRecord = typeof files.$inferSelect;
 export type NewFileRecord = typeof files.$inferInsert & Pick<FileRecord, "id">;
@@ -12,18 +13,17 @@ export type FilesSnapshot = {
 export type FileChange = {
   insert?: NewFileRecord[];
   remove?: string[];
+  replaceContent?: {
+    fileId: string;
+    expectedVersion: number;
+    blobId: string;
+    size: number;
+  };
   audit: AuditRecord;
 };
 
 export const findFiles = (driveId: string) =>
   db.select().from(files).where(eq(files.driveId, driveId));
-export const getMetadataUsedBytes = async (driveId: string) => {
-  const [result] = await db
-    .select({ size: sql<string>`coalesce(sum(${files.size}), 0)` })
-    .from(files)
-    .where(eq(files.driveId, driveId));
-  return Number(result?.size ?? 0);
-};
 export const isBlobReferenced = async (blobId: string) => {
   const [file] = await db
     .select({ id: files.id })
@@ -50,14 +50,43 @@ export const commitFileChange = async (
       .select()
       .from(files)
       .where(eq(files.driveId, driveId));
-    // Only synchronous service validation runs here; no filesystem work in a transaction.
-    const change = prepareChange({ drive, records });
-    if (change.insert?.length) await tx.insert(files).values(change.insert);
-    if (change.remove?.length)
+
+    // Сервис синхронно проверяет изменение на актуальных данных диска.
+    const {
+      insert: entriesToInsert,
+      remove: idsToRemove,
+      replaceContent,
+      audit: auditEvent,
+    } = prepareChange({ drive, records });
+
+    if (entriesToInsert?.length) {
+      await tx.insert(files).values(entriesToInsert);
+    }
+    if (idsToRemove?.length) {
       await tx
         .delete(files)
+        .where(and(eq(files.driveId, driveId), inArray(files.id, idsToRemove)));
+    }
+    if (replaceContent) {
+      const { fileId, expectedVersion, blobId, size } = replaceContent;
+      const [updated] = await tx
+        .update(files)
+        .set({
+          blobId,
+          size,
+          updatedAt: new Date(),
+          version: sql`${files.version} + 1`,
+        })
         .where(
-          and(eq(files.driveId, driveId), inArray(files.id, change.remove)),
-        );
-    await tx.insert(auditEvents).values(change.audit);
+          and(
+            eq(files.driveId, driveId),
+            eq(files.id, fileId),
+            eq(files.version, expectedVersion),
+          ),
+        )
+        .returning({ id: files.id });
+      if (!updated) throw versionConflict();
+    }
+
+    await tx.insert(auditEvents).values(auditEvent);
   });

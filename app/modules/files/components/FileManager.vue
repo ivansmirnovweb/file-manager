@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { MAX_FILE_BYTES, MAX_TEXT_BYTES } from "#shared/schemas/files";
+import {
+  getTextFileFormat,
+  MAX_FILE_BYTES,
+  MAX_TEXT_BYTES,
+} from "#shared/schemas/files";
 import type { FileEntry } from "#shared/types/files";
 import { DRIVES_QUERY_KEY } from "@/modules/drives/api";
 import { fileErrorMessage } from "@/lib/helpers/fileErrorMessage";
@@ -42,23 +46,26 @@ watch(parentId, () => {
   viewer.value = undefined;
   message.value = undefined;
 });
-const updated = async () => {
+const refreshFilesAndDrives = async () => {
   await Promise.all([refresh(), refreshNuxtData(DRIVES_QUERY_KEY)]);
 };
-const run = async (action: () => Promise<unknown>, refreshAfter = true) => {
+const run = async (
+  action: () => Promise<unknown>,
+  { refreshAfter = true }: { refreshAfter?: boolean } = {},
+) => {
   if (busy.value) return;
   busy.value = true;
   message.value = undefined;
   try {
     await action();
-    if (refreshAfter) await updated();
+    if (refreshAfter) await refreshFilesAndDrives();
   } catch (cause) {
     message.value = fileErrorMessage(cause);
   } finally {
     busy.value = false;
   }
 };
-const upload = async (file: File | null | undefined) => {
+const onUploadSelected = async (file: File | null | undefined) => {
   if (!file || busy.value) return;
   // Let UFileUpload observe the selected value before clearing it, including on validation errors.
   await nextTick();
@@ -72,6 +79,11 @@ const upload = async (file: File | null | undefined) => {
     uploadedFile.value = null;
   }
 };
+const onDownload = (entry: FileEntry) =>
+  run(() => downloadFileToComputer(props.driveId, entry.id, entry.name), {
+    refreshAfter: false,
+  });
+
 const openOperation = (
   entry: FileEntry,
   action: "delete" | "archive" | "extract",
@@ -87,7 +99,7 @@ const openOperation = (
 const viewable = (entry: FileEntry) =>
   entry.kind === "file" &&
   entry.size <= MAX_TEXT_BYTES &&
-  /\.(?:txt|json|xml)$/iu.test(entry.name);
+  getTextFileFormat(entry.name) !== undefined;
 </script>
 
 <template>
@@ -131,7 +143,7 @@ const viewable = (entry: FileEntry) =>
         :dropzone="false"
         :preview="false"
         :disabled="listingBusy || !!error"
-        @update:model-value="upload"
+        @update:model-value="onUploadSelected"
       >
         <template #default="{ open }">
           <UButton
@@ -223,12 +235,7 @@ const viewable = (entry: FileEntry) =>
             color="neutral"
             variant="ghost"
             :disabled="busy"
-            @click="
-              run(
-                () => downloadFileToComputer(driveId, entry.id, entry.name),
-                false,
-              )
-            "
+            @click="onDownload(entry)"
             >Скачать</UButton
           >
           <UButton
@@ -263,7 +270,7 @@ const viewable = (entry: FileEntry) =>
       v-model:open="createOpen"
       :drive-id="driveId"
       :parent-id="parentId"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <DeleteFileModal
       v-if="selected"
@@ -271,7 +278,7 @@ const viewable = (entry: FileEntry) =>
       v-model:open="deleteOpen"
       :drive-id="driveId"
       :file="selected"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <ArchiveFileModal
       v-if="selected"
@@ -280,7 +287,7 @@ const viewable = (entry: FileEntry) =>
       :drive-id="driveId"
       :file="selected"
       :mode="archiveMode"
-      @completed="updated"
+      @completed="refreshFilesAndDrives"
     />
     <FileViewer
       v-if="viewer"
@@ -288,6 +295,7 @@ const viewable = (entry: FileEntry) =>
       :drive-id="driveId"
       :file="viewer"
       @close="viewer = undefined"
+      @completed="refreshFilesAndDrives"
     />
   </section>
 </template>

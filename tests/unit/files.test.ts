@@ -3,7 +3,7 @@ import {
   fileNameSchema,
   MAX_TEXT_BYTES,
 } from "../../shared/schemas/files";
-import { validateText } from "../../server/modules/files/helpers/text";
+import { validateText } from "../../server/modules/files/helpers/validateText";
 
 describe("file names and creation", () => {
   test.each([

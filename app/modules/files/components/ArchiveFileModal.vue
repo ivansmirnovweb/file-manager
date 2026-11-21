@@ -17,7 +17,8 @@ const props = defineProps<{
 }>();
 const isOpen = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ completed: [] }>();
-const isLoading = ref<boolean>(false);
+const form = useTemplateRef<{ loading: boolean }>("form");
+const isLoading = computed<boolean>(() => form.value?.loading ?? false);
 const errorMessage = ref<string | undefined>(undefined);
 const state = reactive<ArchiveFileInput | ExtractFileInput>({ name: "" });
 watch(
@@ -35,8 +36,6 @@ watch(
 const onSubmit = async (
   event: FormSubmitEvent<ArchiveFileInput | ExtractFileInput>,
 ) => {
-  if (isLoading.value) return;
-  isLoading.value = true;
   errorMessage.value = undefined;
   try {
     if (props.mode === "archive")
@@ -46,8 +45,6 @@ const onSubmit = async (
     emit("completed");
   } catch (error) {
     errorMessage.value = fileErrorMessage(error);
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -61,6 +58,7 @@ const onSubmit = async (
   >
     <template #body>
       <UForm
+        ref="form"
         :schema="mode === 'archive' ? archiveFileSchema : extractFileSchema"
         :state="state"
         class="space-y-4"
@@ -88,7 +86,7 @@ const onSubmit = async (
             @click="isOpen = false"
             >Отмена</UButton
           >
-          <UButton type="submit" :loading="isLoading" :disabled="isLoading">{{
+          <UButton type="submit" loading-auto>{{
             mode === "archive" ? "Создать" : "Распаковать"
           }}</UButton>
         </div>

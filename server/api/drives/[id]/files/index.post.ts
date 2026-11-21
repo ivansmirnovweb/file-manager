@@ -1,12 +1,17 @@
-import { createFileSchema, MAX_TEXT_BYTES } from "#shared/schemas/files";
-import { createFile } from "../../../../modules/files/files.service";
+import { createFileSchema } from "#shared/schemas/files";
+import { createFile } from "#server/modules/files/files.service";
+import { MAX_TEXT_JSON_BODY_BYTES } from "#server/utils/fileRequestBody";
 
 export default defineFilesHandler(async (event, { ownerId, driveId }) => {
-  await createFile(
-    ownerId,
-    driveId,
-    await readFileJson(event, createFileSchema, 6 * MAX_TEXT_BYTES + 4096),
+  const file = await readFileJson(
+    event,
+    createFileSchema,
+    MAX_TEXT_JSON_BODY_BYTES,
   );
+
+  await createFile(ownerId, driveId, file);
+
   setResponseStatus(event, 201);
+
   return { success: true };
 });

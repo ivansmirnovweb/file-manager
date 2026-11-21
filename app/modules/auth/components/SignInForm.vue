@@ -3,7 +3,6 @@ import type { FormSubmitEvent } from "@nuxt/ui";
 import { signInSchema, type SignInInput } from "#shared/schemas/auth";
 import { postSignIn } from "../api";
 
-const isLoading = ref<boolean>(false);
 const errorMessage = ref<string | undefined>(undefined);
 const state = reactive<SignInInput>({
   email: "",
@@ -13,10 +12,6 @@ const state = reactive<SignInInput>({
 const { fetch: refreshSession } = useUserSession();
 
 const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
-  if (isLoading.value) {
-    return;
-  }
-  isLoading.value = true;
   errorMessage.value = undefined;
 
   try {
@@ -25,8 +20,6 @@ const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
     await navigateTo("/app");
   } catch {
     errorMessage.value = "Не удалось войти. Проверь данные и попробуй снова.";
-  } finally {
-    isLoading.value = false;
   }
 };
 </script>
@@ -59,8 +52,7 @@ const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
       class="w-full justify-center text-2xl"
       type="submit"
       variant="outline"
-      :loading="isLoading"
-      :disabled="isLoading"
+      loading-auto
     >
       Войти
     </UButton>

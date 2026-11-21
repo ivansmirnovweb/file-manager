@@ -1,28 +1,41 @@
-const queues = new Map<string, { tail: Promise<void>; pending: number }>();
+const MAX_OPERATIONS_PER_DRIVE = 32;
+const queues = new Map<
+  string,
+  { lastCompletion: Promise<void>; operationCount: number }
+>();
 
-// One Node process owns storage. All drive deletion and Files access uses this queue.
+// Очередь хранится в одном процессе и обслуживает файлы и удаление диска.
 export const withDriveLock = async <T>(
   driveId: string,
   action: () => Promise<T>,
 ): Promise<T> => {
-  const queue = queues.get(driveId) ?? { tail: Promise.resolve(), pending: 0 };
-  if (queue.pending >= 32) {
+  const queue = queues.get(driveId) ?? {
+    lastCompletion: Promise.resolve(),
+    operationCount: 0,
+  };
+
+  if (queue.operationCount >= MAX_OPERATIONS_PER_DRIVE) {
     throw new Error("Drive operation queue is full");
   }
-  queues.set(driveId, queue);
-  const previous = queue.tail;
-  let release = () => {};
-  queue.tail = new Promise<void>((resolve) => {
-    release = resolve;
+
+  let finishOperation = () => {};
+  const previousCompletion = queue.lastCompletion;
+
+  // Следующая операция будет ждать завершения текущей.
+  queue.lastCompletion = new Promise<void>((resolve) => {
+    finishOperation = resolve;
   });
-  queue.pending++;
-  await previous;
+  queue.operationCount++;
+  queues.set(driveId, queue);
+
+  await previousCompletion;
+
   try {
     return await action();
   } finally {
-    release();
-    queue.pending--;
-    if (queue.pending === 0) {
+    finishOperation();
+    queue.operationCount--;
+    if (queue.operationCount === 0) {
       queues.delete(driveId);
     }
   }

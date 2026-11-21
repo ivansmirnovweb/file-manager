@@ -1,13 +1,18 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 
 import { db } from "../../database";
-import { auditEvents, drives } from "../../database/schema";
+import { auditEvents, drives, files } from "../../database/schema";
 
 export const findDrivesByOwner = (ownerId: string) =>
   db
-    .select()
+    .select({
+      ...getTableColumns(drives),
+      usedBytes: sql<number>`coalesce(sum(${files.size}), 0)`.mapWith(Number),
+    })
     .from(drives)
+    .leftJoin(files, eq(files.driveId, drives.id))
     .where(eq(drives.ownerId, ownerId))
+    .groupBy(drives.id)
     .orderBy(desc(drives.createdAt));
 
 export const findDriveById = async (id: string, ownerId: string) => {

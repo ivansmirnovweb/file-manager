@@ -6,11 +6,20 @@ import {
   MAX_FILE_BYTES,
   MAX_ARCHIVE_BYTES,
   type CreateFileInput,
+  type UpdateFileContentInput,
 } from "#shared/schemas/files";
-import type { DirectoryListing, FileEntry } from "#shared/types/files";
+import type {
+  DirectoryListing,
+  FileContent,
+  FileEntry,
+} from "#shared/types/files";
 import { findDriveById } from "../drives/drives.repository";
 import { withDriveLock } from "../drives/drives.queue";
-import { FileOperationError, unavailable } from "./files.errors";
+import {
+  FileOperationError,
+  unavailable,
+  versionConflict,
+} from "./files.errors";
 import {
   commitFileChange,
   findFiles,
@@ -27,182 +36,14 @@ import {
   readBlob,
   removeBlob,
 } from "./files.storage";
-import { validateText } from "./helpers/text";
+import { assertTextSize, validateText } from "./helpers/validateText";
 import {
   createArchive,
   extractArchive,
   type ArchiveEntry,
 } from "./helpers/archive";
 
-export const requireOwnedDrive = async (ownerId: string, driveId: string) => {
-  const drive = await findDriveById(driveId, ownerId);
-  if (!drive) throw unavailable();
-  return drive;
-};
-const context = async (ownerId: string, driveId: string) => ({
-  drive: await requireOwnedDrive(ownerId, driveId),
-  records: await findFiles(driveId),
-});
-type FileLocation = Pick<FileRecord, "id" | "parentId" | "name" | "kind">;
-const entryById = <T extends FileLocation>(records: T[], id: string): T => {
-  const entry = records.find((record) => record.id === id);
-  if (!entry) throw unavailable();
-  return entry;
-};
-const ancestors = (
-  records: FileLocation[],
-  parentId?: string | null,
-): FileLocation[] => {
-  const result: FileLocation[] = [];
-  let id = parentId;
-  while (id) {
-    const entry = entryById(records, id);
-    if (entry.kind !== "directory") throw unavailable();
-    result.unshift(entry);
-    if (result.length > MAX_DEPTH)
-      throw new FileOperationError(
-        "invalid_content",
-        "Превышена глубина папок",
-      );
-    id = entry.parentId;
-  }
-  return result;
-};
-const checkDestination = (
-  records: FileLocation[],
-  parentId: string | undefined | null,
-  name: string,
-  additionalDepth = 1,
-) => {
-  if (!fileNameSchema.safeParse(name).success)
-    throw new FileOperationError("invalid_input", "Недопустимое имя");
-  if (ancestors(records, parentId).length + additionalDepth > MAX_DEPTH)
-    throw new FileOperationError("invalid_content", "Превышена глубина папок");
-  if (
-    records.some(
-      (record) =>
-        record.parentId === (parentId ?? null) && record.name === name,
-    )
-  )
-    throw new FileOperationError(
-      "name_conflict",
-      "Элемент с таким именем уже существует",
-    );
-};
-const checkQuota = (records: FileRecord[], capacity: number, extra: number) => {
-  if (records.reduce((sum, record) => sum + record.size, 0) + extra > capacity)
-    throw new FileOperationError(
-      "quota_exceeded",
-      "Недостаточно свободного места на диске",
-    );
-};
-const validateFileChange = (
-  snapshot: FilesSnapshot,
-  ownerId: string,
-  driveId: string,
-  change: FileChange,
-): FileChange => {
-  const { drive, records } = snapshot;
-  if (!drive || drive.id !== driveId || drive.ownerId !== ownerId)
-    throw unavailable();
-  const extra = (change.insert ?? []).reduce(
-    (sum, file) => sum + (file.size ?? 0),
-    0,
-  );
-  checkQuota(records, drive.capacity, extra);
-  const locations: FileLocation[] = [
-    ...records,
-    ...(change.insert ?? []).map((entry) => ({
-      id: entry.id,
-      parentId: entry.parentId ?? null,
-      name: entry.name,
-      kind: entry.kind,
-    })),
-  ];
-  for (const entry of change.insert ?? []) {
-    if (entry.driveId !== driveId) throw unavailable();
-    checkDestination(
-      locations.filter((location) => location.id !== entry.id),
-      entry.parentId,
-      entry.name,
-    );
-  }
-  for (const id of change.remove ?? []) entryById(records, id);
-  return {
-    ...change,
-    audit: { ...change.audit, userId: ownerId, driveId, driveName: drive.name },
-  };
-};
-const persistFileChange = (
-  change: FileChange & { ownerId: string; driveId: string },
-) =>
-  commitFileChange(change.ownerId, change.driveId, (snapshot) =>
-    validateFileChange(snapshot, change.ownerId, change.driveId, change),
-  );
-const toEntry = (record: FileRecord): FileEntry => ({
-  id: record.id,
-  parentId: record.parentId,
-  name: record.name,
-  kind: record.kind,
-  size: record.size,
-  createdAt: record.createdAt.toISOString(),
-  updatedAt: record.updatedAt.toISOString(),
-});
-const audit = (
-  ownerId: string,
-  drive: Awaited<ReturnType<typeof requireOwnedDrive>>,
-  action: string,
-  file?: Pick<FileRecord, "id" | "name">,
-) => ({
-  userId: ownerId,
-  driveId: drive.id,
-  driveName: drive.name,
-  fileId: file?.id,
-  fileName: file?.name,
-  action,
-});
-const contentOf = async (
-  ownerId: string,
-  driveId: string,
-  file: FileRecord,
-) => {
-  if (file.kind !== "file" || !file.blobId)
-    throw new FileOperationError("invalid_input", "Выбери файл");
-  return readBlob(ownerId, driveId, file.blobId, file.size);
-};
-const cleanBlobs = async (
-  ownerId: string,
-  driveId: string,
-  blobs: (string | null)[],
-) => {
-  for (const blob of blobs) {
-    if (!blob) continue;
-    try {
-      if (!(await isBlobReferenced(blob)))
-        await removeBlob(ownerId, driveId, blob);
-    } catch {
-      console.warn("Deferred removal of an unreferenced Files blob");
-    }
-  }
-};
-
-export const listDirectory = (
-  ownerId: string,
-  driveId: string,
-  parentId?: string,
-): Promise<DirectoryListing> =>
-  withDriveLock(driveId, async () => {
-    const { records } = await context(ownerId, driveId);
-    return {
-      entries: records
-        .filter((entry) => entry.parentId === (parentId ?? null))
-        .map(toEntry),
-      ancestors: ancestors(records, parentId).map(({ id, name }) => ({
-        id,
-        name,
-      })),
-    };
-  });
+// Основные операции с файлами и папками
 
 export const createFile = (
   ownerId: string,
@@ -210,35 +51,15 @@ export const createFile = (
   input: CreateFileInput,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    checkDestination(records, input.parentId, input.name);
-    const bytes = Buffer.from(
-      input.kind === "directory" ? "" : input.content,
-      "utf8",
-    );
-    if (input.kind !== "directory") validateText(input.name, bytes);
-    checkQuota(records, drive.capacity, bytes.length);
-    const id = randomUUID();
-    const blobId =
-      input.kind === "directory"
-        ? null
-        : await publishBlob(ownerId, driveId, bytes, drive.capacity);
-    await persistFileChange({
-      ownerId,
-      driveId,
-      insert: [
-        {
-          id,
-          driveId,
-          parentId: input.parentId,
-          name: input.name,
-          kind: input.kind === "directory" ? "directory" : "file",
-          blobId,
-          size: bytes.length,
-        },
-      ],
-      audit: audit(ownerId, drive, "file.create", { id, name: input.name }),
-    });
+    const { kind, name, parentId, content } = input;
+    const driveFiles = await loadDriveFiles(ownerId, driveId);
+    checkDestination(driveFiles.index, parentId, name);
+
+    const bytes =
+      kind === "directory" ? undefined : Buffer.from(content, "utf8");
+    if (bytes !== undefined) validateText(name, bytes);
+
+    await saveNewEntry(driveFiles, { parentId, name }, bytes, "file.create");
   });
 
 export const uploadFile = (
@@ -249,76 +70,61 @@ export const uploadFile = (
   bytes: Buffer,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    checkDestination(records, parentId, name);
-    if (bytes.length > MAX_FILE_BYTES)
+    const driveFiles = await loadDriveFiles(ownerId, driveId);
+    checkDestination(driveFiles.index, parentId, name);
+    if (bytes.length > MAX_FILE_BYTES) {
       throw new FileOperationError("limit_exceeded", "Файл превышает 10 МиБ");
-    checkQuota(records, drive.capacity, bytes.length);
-    const id = randomUUID();
-    const blobId = await publishBlob(ownerId, driveId, bytes, drive.capacity);
-    await persistFileChange({
-      ownerId,
-      driveId,
-      insert: [
-        {
-          id,
-          driveId,
-          parentId,
-          name,
-          kind: "file",
-          blobId,
-          size: bytes.length,
-        },
-      ],
-      audit: audit(ownerId, drive, "file.upload", { id, name }),
-    });
+    }
+
+    await saveNewEntry(driveFiles, { parentId, name }, bytes, "file.upload");
   });
 
 export const readFileContent = (
   ownerId: string,
   driveId: string,
   fileId: string,
-) =>
+): Promise<FileContent> =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    const file = entryById(records, fileId);
-    const content = validateText(
-      file.name,
-      await contentOf(ownerId, driveId, file),
+    const { drive, file } = await loadFileEntry(ownerId, driveId, fileId);
+    assertTextSize(file.size);
+
+    const bytes = await contentOf(ownerId, driveId, file);
+    const content = validateText(file.name, bytes);
+
+    await recordFileAudit(
+      buildFileAuditEvent(ownerId, drive, "file.read", file),
     );
-    await recordFileAudit(audit(ownerId, drive, "file.read", file));
-    return { content };
+
+    return { content, version: file.version };
   });
 
-const descendants = (records: FileRecord[], root: FileRecord): FileRecord[] => {
-  const result = [root];
-  const ids = new Set([root.id]);
-  for (let index = 0; index < result.length; index++) {
-    const parent = result[index];
-    for (const record of records)
-      if (record.parentId === parent?.id && !ids.has(record.id)) {
-        ids.add(record.id);
-        result.push(record);
-      }
-  }
-  return result;
-};
-export const deleteFile = (ownerId: string, driveId: string, fileId: string) =>
+export const updateFileContent = (
+  ownerId: string,
+  driveId: string,
+  fileId: string,
+  input: UpdateFileContentInput,
+): Promise<FileContent> =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    const file = entryById(records, fileId);
-    const removed = descendants(records, file);
+    const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
+    const file = entryById(index, fileId);
+    const { expectedVersion } = input;
+    const oldBlobId = requireEditableBlobId(file, expectedVersion);
+
+    const bytes = Buffer.from(input.content, "utf8");
+    const content = validateText(file.name, bytes);
+    checkQuota(records, drive.capacity, bytes.length - file.size);
+
+    const blobId = await publishBlob(ownerId, driveId, bytes, drive.capacity);
+    // При ошибке коммита сохраняем оба файла для восстановления.
     await persistFileChange({
       ownerId,
       driveId,
-      remove: removed.map((entry) => entry.id),
-      audit: audit(ownerId, drive, "file.delete", file),
+      replaceContent: { fileId, expectedVersion, blobId, size: bytes.length },
+      audit: buildFileAuditEvent(ownerId, drive, "file.update", file),
     });
-    await cleanBlobs(
-      ownerId,
-      driveId,
-      removed.map((entry) => entry.blobId),
-    );
+    await removeUnreferencedBlobs(ownerId, driveId, [oldBlobId]);
+
+    return { content, version: expectedVersion + 1 };
   });
 
 export const downloadFile = (
@@ -327,12 +133,56 @@ export const downloadFile = (
   fileId: string,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    const file = entryById(records, fileId);
+    const { drive, file } = await loadFileEntry(ownerId, driveId, fileId);
     const bytes = await contentOf(ownerId, driveId, file);
-    await recordFileAudit(audit(ownerId, drive, "file.download", file));
+
+    await recordFileAudit(
+      buildFileAuditEvent(ownerId, drive, "file.download", file),
+    );
+
     return { name: file.name, bytes };
   });
+
+export const deleteFile = (ownerId: string, driveId: string, fileId: string) =>
+  withDriveLock(driveId, async () => {
+    const { drive, index, file } = await loadFileEntry(
+      ownerId,
+      driveId,
+      fileId,
+    );
+    const entriesToDelete = descendants(index, file);
+    const idsToDelete = entriesToDelete.map((entry) => entry.id);
+    const candidateBlobIds = entriesToDelete.map((entry) => entry.blobId);
+
+    await persistFileChange({
+      ownerId,
+      driveId,
+      remove: idsToDelete,
+      audit: buildFileAuditEvent(ownerId, drive, "file.delete", file),
+    });
+
+    // Удаляем содержимое только после подтверждения транзакции.
+    await removeUnreferencedBlobs(ownerId, driveId, candidateBlobIds);
+  });
+
+export const listDirectory = (
+  ownerId: string,
+  driveId: string,
+  parentId?: string,
+): Promise<DirectoryListing> =>
+  withDriveLock(driveId, async () => {
+    const { index } = await loadDriveFiles(ownerId, driveId);
+    const children = index.childrenByParent.get(parentId ?? null) ?? [];
+    const entries = children.map(toEntry);
+    const path = ancestors(index, parentId).map(({ id, name }) => ({
+      id,
+      name,
+    }));
+
+    return { entries, ancestors: path };
+  });
+
+// ZIP-архивы
 
 export const archiveFile = (
   ownerId: string,
@@ -341,10 +191,10 @@ export const archiveFile = (
   name: string,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    const file = entryById(records, fileId);
-    checkDestination(records, file.parentId, name);
-    const selected = descendants(records, file);
+    const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
+    const file = entryById(index, fileId);
+    checkDestination(index, file.parentId, name);
+    const selected = descendants(index, file);
     if (
       selected.reduce((sum, entry) => sum + entry.size, 0) > MAX_ARCHIVE_BYTES
     ) {
@@ -360,7 +210,7 @@ export const archiveFile = (
       );
     const entries: ArchiveEntry[] = [];
     for (const item of selected) {
-      const chain = ancestors(records, item.parentId);
+      const chain = ancestors(index, item.parentId);
       const start = chain.findIndex((entry) => entry.id === file.id);
       const path =
         item.id === file.id
@@ -395,7 +245,7 @@ export const archiveFile = (
           size: bytes.length,
         },
       ],
-      audit: audit(ownerId, drive, "file.archive", { id, name }),
+      audit: buildFileAuditEvent(ownerId, drive, "file.archive", { id, name }),
     });
   });
 
@@ -406,9 +256,9 @@ export const extractFile = (
   name: string,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records } = await context(ownerId, driveId);
-    const file = entryById(records, fileId);
-    checkDestination(records, file.parentId, name);
+    const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
+    const file = entryById(index, fileId);
+    checkDestination(index, file.parentId, name);
     const entries = await extractArchive(
       await contentOf(ownerId, driveId, file),
     );
@@ -438,7 +288,8 @@ export const extractFile = (
       insert.push({ id, driveId, parentId, name: itemName, kind: "directory" });
       return id;
     };
-    const baseDepth = ancestors(records, file.parentId).length + 1;
+    const prepared: { item: NewFileRecord; content: Uint8Array }[] = [];
+    const baseDepth = ancestors(index, file.parentId).length + 1;
     for (const entry of entries) {
       const parts = entry.path.split("/");
       if (baseDepth + parts.length > MAX_DEPTH)
@@ -454,34 +305,22 @@ export const extractFile = (
       if (!itemName)
         throw new FileOperationError("invalid_content", "Некорректное имя ZIP");
       const parentId = directoryId(parts.join("/"));
-      insert.push({
+      const item: NewFileRecord = {
         id: randomUUID(),
         driveId,
         parentId,
         name: itemName,
         kind: "file",
         size: entry.content.length,
-        blobId: undefined,
-      });
+      };
+      insert.push(item);
+      prepared.push({ item, content: entry.content });
     }
     if (insert.length > MAX_ENTRIES + 1)
       throw new FileOperationError(
         "limit_exceeded",
         "Слишком много элементов ZIP, включая неявные папки",
       );
-    const prepared: { item: NewFileRecord; content: Uint8Array }[] = [];
-    for (const item of insert) {
-      if (item.kind !== "file") continue;
-      const entry = entries.find(
-        (candidate) =>
-          !candidate.directory &&
-          candidate.path.split("/").at(-1) === item.name &&
-          directories.get(candidate.path.split("/").slice(0, -1).join("/")) ===
-            item.parentId,
-      );
-      if (!entry) throw new Error("Missing prepared ZIP content");
-      prepared.push({ item, content: entry.content });
-    }
     const blobIds = await publishBlobs(
       ownerId,
       driveId,
@@ -497,6 +336,301 @@ export const extractFile = (
       ownerId,
       driveId,
       insert,
-      audit: audit(ownerId, drive, "file.extract", { id: rootId, name }),
+      audit: buildFileAuditEvent(ownerId, drive, "file.extract", {
+        id: rootId,
+        name,
+      }),
     });
   });
+
+// Доступ к диску и дерево файлов
+
+export const requireOwnedDrive = async (ownerId: string, driveId: string) => {
+  const drive = await findDriveById(driveId, ownerId);
+  if (!drive) throw unavailable();
+  return drive;
+};
+
+const loadDriveFiles = async (ownerId: string, driveId: string) => {
+  const drive = await requireOwnedDrive(ownerId, driveId);
+  const records = await findFiles(driveId);
+  const index = indexFiles(records);
+
+  return { drive, records, index };
+};
+
+const loadFileEntry = async (
+  ownerId: string,
+  driveId: string,
+  fileId: string,
+) => {
+  const { drive, index } = await loadDriveFiles(ownerId, driveId);
+  const file = entryById(index, fileId);
+
+  return { drive, index, file };
+};
+
+type FileLocation = Pick<FileRecord, "id" | "parentId" | "name" | "kind">;
+
+type FileIndex<T extends FileLocation = FileLocation> = {
+  byId: Map<string, T>;
+  childrenByParent: Map<string | null, T[]>;
+};
+
+const indexFiles = <T extends FileLocation>(records: T[]): FileIndex<T> => {
+  const byId = new Map<string, T>();
+  const childrenByParent = new Map<string | null, T[]>();
+
+  for (const record of records) {
+    const siblings = childrenByParent.get(record.parentId) ?? [];
+
+    byId.set(record.id, record);
+    siblings.push(record);
+    childrenByParent.set(record.parentId, siblings);
+  }
+
+  return { byId, childrenByParent };
+};
+
+const entryById = <T extends FileLocation>(
+  index: FileIndex<T>,
+  id: string,
+): T => {
+  const entry = index.byId.get(id);
+  if (!entry) throw unavailable();
+  return entry;
+};
+
+const ancestors = (
+  index: FileIndex,
+  parentId?: string | null,
+): FileLocation[] => {
+  const result: FileLocation[] = [];
+  let id = parentId;
+  while (id) {
+    const entry = entryById(index, id);
+    if (entry.kind !== "directory") throw unavailable();
+    result.unshift(entry);
+    if (result.length > MAX_DEPTH)
+      throw new FileOperationError(
+        "invalid_content",
+        "Превышена глубина папок",
+      );
+    id = entry.parentId;
+  }
+  return result;
+};
+
+const descendants = (
+  index: FileIndex<FileRecord>,
+  root: FileRecord,
+): FileRecord[] => {
+  const result = [root];
+  const visitedIds = new Set([root.id]);
+
+  // Добавленные в result потомки становятся следующими элементами обхода.
+  for (let cursor = 0; cursor < result.length; cursor++) {
+    const parent = result[cursor];
+    if (!parent) continue;
+
+    const children = index.childrenByParent.get(parent.id) ?? [];
+    for (const child of children) {
+      if (visitedIds.has(child.id)) continue;
+
+      visitedIds.add(child.id);
+      result.push(child);
+    }
+  }
+
+  return result;
+};
+
+const checkDestination = (
+  index: FileIndex,
+  parentId: string | undefined | null,
+  name: string,
+  exceptId?: string,
+) => {
+  if (!fileNameSchema.safeParse(name).success) {
+    throw new FileOperationError("invalid_input", "Недопустимое имя");
+  }
+
+  const depth = ancestors(index, parentId).length + 1;
+  if (depth > MAX_DEPTH) {
+    throw new FileOperationError("invalid_content", "Превышена глубина папок");
+  }
+
+  const siblings = index.childrenByParent.get(parentId ?? null) ?? [];
+  const nameTaken = siblings.some(
+    (record) => record.id !== exceptId && record.name === name,
+  );
+  if (nameTaken) {
+    throw new FileOperationError(
+      "name_conflict",
+      "Элемент с таким именем уже существует",
+    );
+  }
+};
+
+const toEntry = (record: FileRecord): FileEntry => ({
+  id: record.id,
+  parentId: record.parentId,
+  name: record.name,
+  kind: record.kind,
+  size: record.size,
+  createdAt: record.createdAt.toISOString(),
+  updatedAt: record.updatedAt.toISOString(),
+});
+
+// Квота, метаданные, аудит и содержимое
+
+const saveNewEntry = async (
+  {
+    drive,
+    records,
+  }: Pick<Awaited<ReturnType<typeof loadDriveFiles>>, "drive" | "records">,
+  { parentId, name }: Pick<NewFileRecord, "parentId" | "name">,
+  bytes: Buffer | undefined,
+  action: "file.create" | "file.upload",
+) => {
+  const { id: driveId, ownerId, capacity } = drive;
+  const size = bytes?.length ?? 0;
+  checkQuota(records, capacity, size);
+
+  const id = randomUUID();
+  // Пустой буфер обозначает файл нулевого размера, undefined — папку.
+  const kind = bytes === undefined ? "directory" : "file";
+  const blobId =
+    bytes === undefined
+      ? null
+      : await publishBlob(ownerId, driveId, bytes, capacity);
+
+  await persistFileChange({
+    ownerId,
+    driveId,
+    insert: [{ id, driveId, parentId, name, kind, blobId, size }],
+    audit: buildFileAuditEvent(ownerId, drive, action, { id, name }),
+  });
+};
+
+const checkQuota = (
+  records: FileRecord[],
+  capacity: number,
+  incomingBytes: number,
+) => {
+  const usedBytes = records.reduce((sum, record) => sum + record.size, 0);
+
+  if (usedBytes + incomingBytes > capacity) {
+    throw new FileOperationError(
+      "quota_exceeded",
+      "Недостаточно свободного места на диске",
+    );
+  }
+};
+
+const persistFileChange = (
+  change: FileChange & { ownerId: string; driveId: string },
+) =>
+  commitFileChange(change.ownerId, change.driveId, (snapshot) =>
+    prepareFileChange(snapshot, change.ownerId, change.driveId, change),
+  );
+
+const prepareFileChange = (
+  snapshot: FilesSnapshot,
+  ownerId: string,
+  driveId: string,
+  change: FileChange,
+): FileChange => {
+  const { drive, records } = snapshot;
+  if (!drive || drive.id !== driveId || drive.ownerId !== ownerId) {
+    throw unavailable();
+  }
+
+  const entriesToInsert = change.insert ?? [];
+  const idsToRemove = change.remove ?? [];
+  const incomingBytes = entriesToInsert.reduce(
+    (sum, file) => sum + (file.size ?? 0),
+    0,
+  );
+  const replacement = change.replaceContent;
+  let replacementDelta = 0;
+  if (replacement) {
+    const current = records.find((file) => file.id === replacement.fileId);
+    if (!current) throw unavailable();
+
+    requireEditableBlobId(current, replacement.expectedVersion);
+    replacementDelta = replacement.size - current.size;
+  }
+  checkQuota(records, drive.capacity, incomingBytes + replacementDelta);
+
+  // Новые записи могут ссылаться на папки из того же изменения.
+  const newLocations: FileLocation[] = entriesToInsert.map((entry) => ({
+    id: entry.id,
+    parentId: entry.parentId ?? null,
+    name: entry.name,
+    kind: entry.kind,
+  }));
+  const index = indexFiles([...records, ...newLocations]);
+
+  for (const entry of entriesToInsert) {
+    if (entry.driveId !== driveId) throw unavailable();
+    checkDestination(index, entry.parentId, entry.name, entry.id);
+  }
+  for (const id of idsToRemove) entryById(index, id);
+
+  return {
+    ...change,
+    audit: { ...change.audit, userId: ownerId, driveId, driveName: drive.name },
+  };
+};
+
+const buildFileAuditEvent = (
+  ownerId: string,
+  drive: Awaited<ReturnType<typeof requireOwnedDrive>>,
+  action: string,
+  file?: Pick<FileRecord, "id" | "name">,
+) => ({
+  userId: ownerId,
+  driveId: drive.id,
+  driveName: drive.name,
+  fileId: file?.id,
+  fileName: file?.name,
+  action,
+});
+
+const requireFileBlobId = (file: FileRecord) => {
+  if (file.kind !== "file" || !file.blobId) {
+    throw new FileOperationError("invalid_input", "Выбери файл");
+  }
+
+  return file.blobId;
+};
+
+const requireEditableBlobId = (file: FileRecord, expectedVersion: number) => {
+  const blobId = requireFileBlobId(file);
+  if (file.version !== expectedVersion) throw versionConflict();
+
+  assertTextSize(file.size);
+  return blobId;
+};
+
+const contentOf = (ownerId: string, driveId: string, file: FileRecord) =>
+  readBlob(ownerId, driveId, requireFileBlobId(file), file.size);
+
+const removeUnreferencedBlobs = async (
+  ownerId: string,
+  driveId: string,
+  candidateBlobIds: (string | null)[],
+) => {
+  for (const blobId of candidateBlobIds) {
+    if (!blobId) continue;
+    try {
+      const referenced = await isBlobReferenced(blobId);
+      if (referenced) continue;
+
+      await removeBlob(ownerId, driveId, blobId);
+    } catch {
+      console.warn("Files blob cleanup failed", { driveId, blobId });
+    }
+  }
+};

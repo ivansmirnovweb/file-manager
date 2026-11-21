@@ -6,12 +6,14 @@ export const signInSchema = z.object({
   email: emailSchema,
   password: z.string().min(12).max(128),
 });
+
 export type SignInInput = z.infer<typeof signInSchema>;
 
 export const signUpSchema = z.object({
   email: emailSchema,
   password: z.string().min(12).max(128),
 });
+
 export type SignUpInput = z.infer<typeof signUpSchema>;
 
 export const signUpFormSchema = signUpSchema
@@ -22,4 +24,5 @@ export const signUpFormSchema = signUpSchema
     message: "Пароли не совпадают",
     path: ["confirmPassword"],
   });
+
 export type SignUpFormInput = z.infer<typeof signUpFormSchema>;

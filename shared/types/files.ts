@@ -11,4 +11,4 @@ export type DirectoryListing = {
   entries: FileEntry[];
   ancestors: Pick<FileEntry, "id" | "name">[];
 };
-export type FileContent = { content: string };
+export type FileContent = { content: string; version: number };

@@ -1,5 +1,5 @@
-import { inflateRaw } from "node:zlib";
-import { promisify } from "node:util";
+import { crc32 } from "node:zlib";
+import { fromBufferPromise, parseExtraFields } from "yauzl";
 import { Zip, ZipDeflate } from "fflate";
 import {
   fileNameSchema,
@@ -15,24 +15,11 @@ export type ArchiveEntry = {
   directory: boolean;
   content: Uint8Array;
 };
-const inflate = promisify(inflateRaw);
 const invalid = () =>
   new FileOperationError(
     "invalid_content",
     "Повреждённый, небезопасный или неподдерживаемый ZIP",
   );
-const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit++)
-    value = value & 1 ? 3988292384 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
-});
-const crc32 = (bytes: Uint8Array): number => {
-  let crc = 4294967295;
-  for (const byte of bytes)
-    crc = (crcTable[(crc ^ byte) & 255] ?? 0) ^ (crc >>> 8);
-  return (crc ^ 4294967295) >>> 0;
-};
 const validatePath = (path: string, directory: boolean) => {
   const clean = directory ? path.slice(0, -1) : path;
   const parts = clean.split("/");
@@ -43,15 +30,33 @@ const validatePath = (path: string, directory: boolean) => {
     throw invalid();
   return clean;
 };
-const validateExtra = (bytes: Buffer) => {
-  let offset = 0;
-  while (offset < bytes.length) {
-    if (offset + 4 > bytes.length) throw invalid();
-    const tag = bytes.readUInt16LE(offset);
-    const length = bytes.readUInt16LE(offset + 2);
-    if (tag === 1 || offset + 4 + length > bytes.length) throw invalid();
-    offset += 4 + length;
+const ZIP_END_SIGNATURE = 101010256; // 0x06054b50
+const ZIP64_LOCATOR_SIGNATURE = 117853008; // 0x07064b50
+const UINT16_MAX = 65535;
+const UINT32_MAX = 4294967295;
+// yauzl supports ZIP64; this application deliberately does not.
+const rejectZip64 = (bytes: Buffer) => {
+  for (
+    let end = bytes.length - 22;
+    end >= Math.max(0, bytes.length - 65557);
+    end--
+  ) {
+    if (
+      bytes.readUInt32LE(end) !== ZIP_END_SIGNATURE ||
+      end + 22 + bytes.readUInt16LE(end + 20) !== bytes.length
+    )
+      continue;
+    if (
+      bytes.readUInt16LE(end + 8) === UINT16_MAX ||
+      bytes.readUInt16LE(end + 10) === UINT16_MAX ||
+      bytes.readUInt32LE(end + 12) === UINT32_MAX ||
+      bytes.readUInt32LE(end + 16) === UINT32_MAX ||
+      (end >= 20 && bytes.readUInt32LE(end - 20) === ZIP64_LOCATOR_SIGNATURE)
+    )
+      throw invalid();
+    return;
   }
+  throw invalid();
 };
 
 export const extractArchive = async (
@@ -59,149 +64,95 @@ export const extractArchive = async (
 ): Promise<ArchiveEntry[]> => {
   try {
     if (bytes.length > MAX_FILE_BYTES || bytes.length < 22) throw invalid();
-    let end = -1;
-    for (
-      let offset = bytes.length - 22;
-      offset >= Math.max(0, bytes.length - 65557);
-      offset--
-    ) {
-      if (
-        bytes.readUInt32LE(offset) === 101010256 &&
-        offset + 22 + bytes.readUInt16LE(offset + 20) === bytes.length
-      ) {
-        end = offset;
-        break;
-      }
-    }
-    if (
-      end < 0 ||
-      bytes.readUInt16LE(end + 4) !== 0 ||
-      bytes.readUInt16LE(end + 6) !== 0
-    )
-      throw invalid();
-    const count = bytes.readUInt16LE(end + 10);
-    const centralSize = bytes.readUInt32LE(end + 12);
-    const centralStart = bytes.readUInt32LE(end + 16);
-    if (
-      count > MAX_ENTRIES ||
-      count !== bytes.readUInt16LE(end + 8) ||
-      centralStart + centralSize !== end
-    )
-      throw invalid();
-    const entries: ArchiveEntry[] = [];
-    const seen = new Map<string, boolean>();
-    const ranges: { start: number; end: number }[] = [];
-    let position = centralStart;
-    let total = 0;
-    for (let index = 0; index < count; index++) {
-      if (position + 46 > end || bytes.readUInt32LE(position) !== 33639248)
-        throw invalid();
-      const flags = bytes.readUInt16LE(position + 8);
-      const method = bytes.readUInt16LE(position + 10);
-      const crc = bytes.readUInt32LE(position + 16);
-      const compressed = bytes.readUInt32LE(position + 20);
-      const size = bytes.readUInt32LE(position + 24);
-      const nameLength = bytes.readUInt16LE(position + 28);
-      const extraLength = bytes.readUInt16LE(position + 30);
-      const commentLength = bytes.readUInt16LE(position + 32);
-      const attributes = bytes.readUInt32LE(position + 38);
-      const local = bytes.readUInt32LE(position + 42);
-      const next = position + 46 + nameLength + extraLength + commentLength;
-      if (
-        next > end ||
-        bytes.readUInt16LE(position + 34) !== 0 ||
-        flags & ~2062 ||
-        ![0, 8].includes(method) ||
-        size > MAX_FILE_BYTES ||
-        compressed > MAX_FILE_BYTES
-      )
-        throw invalid();
-      const nameBytes = bytes.subarray(
-        position + 46,
-        position + 46 + nameLength,
-      );
-      if (!(flags & 2048) && nameBytes.some((value) => value > 127))
-        throw invalid();
-      const path = new TextDecoder("utf-8", { fatal: true }).decode(nameBytes);
-      const directory = path.endsWith("/");
-      const clean = validatePath(path, directory);
-      const unixType = (attributes >>> 16) & 61440;
-      if (
-        (unixType !== 0 && unixType !== (directory ? 16384 : 32768)) ||
-        ((attributes & 16) !== 0 && !directory) ||
-        seen.has(clean)
-      )
-        throw invalid();
-      seen.set(clean, directory);
-      validateExtra(
-        bytes.subarray(
-          position + 46 + nameLength,
-          position + 46 + nameLength + extraLength,
-        ),
-      );
-      if (
-        local + 30 > centralStart ||
-        bytes.readUInt32LE(local) !== 67324752 ||
-        bytes.readUInt16LE(local + 6) !== flags ||
-        bytes.readUInt16LE(local + 8) !== method
-      )
-        throw invalid();
-      const localNameLength = bytes.readUInt16LE(local + 26);
-      const localExtraLength = bytes.readUInt16LE(local + 28);
-      const start = local + 30 + localNameLength + localExtraLength;
-      if (
-        start + compressed > centralStart ||
-        !bytes
-          .subarray(local + 30, local + 30 + localNameLength)
-          .equals(nameBytes)
-      )
-        throw invalid();
-      validateExtra(bytes.subarray(local + 30 + localNameLength, start));
-      let rangeEnd = start + compressed;
-      if (flags & 8) {
-        if (bytes.readUInt32LE(rangeEnd) === 134695760) rangeEnd += 4;
+    rejectZip64(bytes);
+    const archive = await fromBufferPromise(bytes, {
+      decodeStrings: false,
+      validateEntrySizes: true,
+    });
+    try {
+      if (archive.entryCount > MAX_ENTRIES) throw invalid();
+      const entries: ArchiveEntry[] = [];
+      const seen = new Map<string, boolean>();
+      const paths = new Set<string>();
+      let total = 0;
+      let actualTotal = 0;
+      for await (const entry of archive.eachEntry()) {
         if (
-          rangeEnd + 12 > centralStart ||
-          bytes.readUInt32LE(rangeEnd) !== crc ||
-          bytes.readUInt32LE(rangeEnd + 4) !== compressed ||
-          bytes.readUInt32LE(rangeEnd + 8) !== size
+          entries.length >= MAX_ENTRIES ||
+          entry.generalPurposeBitFlag & ~2062 ||
+          ![0, 8].includes(entry.compressionMethod) ||
+          entry.uncompressedSize > MAX_FILE_BYTES ||
+          entry.compressedSize > MAX_FILE_BYTES ||
+          entry.extraFields.some((field) => field.id === 1) ||
+          !Buffer.isBuffer(entry.fileName)
         )
           throw invalid();
-        rangeEnd += 12;
-      } else if (
-        bytes.readUInt32LE(local + 14) !== crc ||
-        bytes.readUInt32LE(local + 18) !== compressed ||
-        bytes.readUInt32LE(local + 22) !== size
-      )
-        throw invalid();
-      ranges.push({ start: local, end: rangeEnd });
-      total += size;
-      if (total > MAX_ARCHIVE_BYTES || (directory && size !== 0))
-        throw invalid();
-      const input = bytes.subarray(start, start + compressed);
-      const content =
-        method === 0
-          ? input
-          : await inflate(input, { maxOutputLength: Math.max(1, size) });
-      if (content.length !== size || crc32(content) !== crc) throw invalid();
-      entries.push({ path: clean, directory, content });
-      position = next;
-    }
-    if (position !== end) throw invalid();
-    ranges.sort((a, b) => a.start - b.start);
-    let boundary = 0;
-    for (const range of ranges) {
-      if (range.start !== boundary) throw invalid();
-      boundary = range.end;
-    }
-    if (boundary !== centralStart) throw invalid();
-    for (const [path] of seen) {
-      const parts = path.split("/");
-      for (let index = 1; index < parts.length; index++)
-        if (seen.get(parts.slice(0, index).join("/")) === false)
+        const name = entry.fileName;
+        if (
+          !(entry.generalPurposeBitFlag & 2048) &&
+          name.some((value) => value > 127)
+        )
           throw invalid();
+        const path = new TextDecoder("utf-8", { fatal: true }).decode(name);
+        const directory = path.endsWith("/");
+        const clean = validatePath(path, directory);
+        const unixType = (entry.externalFileAttributes >>> 16) & 0o170000;
+        if (
+          (unixType !== 0 && unixType !== (directory ? 0x4000 : 0x8000)) ||
+          ((entry.externalFileAttributes & 16) !== 0 && !directory) ||
+          seen.has(clean) ||
+          (directory && entry.uncompressedSize !== 0)
+        )
+          throw invalid();
+        seen.set(clean, directory);
+        const parts = clean.split("/");
+        for (let index = 1; index <= parts.length; index++)
+          paths.add(parts.slice(0, index).join("/"));
+        if (paths.size > MAX_ENTRIES) throw invalid();
+        total += entry.uncompressedSize;
+        if (total > MAX_ARCHIVE_BYTES) throw invalid();
+        const { extraField } = await archive.readLocalFileHeaderPromise(entry);
+        if (parseExtraFields(extraField).some((field) => field.id === 1))
+          throw invalid();
+        const stream = await archive.openReadStreamPromise(entry);
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let checksum = 0;
+        try {
+          for await (const chunk of stream) {
+            if (!Buffer.isBuffer(chunk)) throw invalid();
+            size += chunk.length;
+            actualTotal += chunk.length;
+            if (
+              size > entry.uncompressedSize ||
+              size > MAX_FILE_BYTES ||
+              actualTotal > MAX_ARCHIVE_BYTES
+            )
+              throw invalid();
+            checksum = crc32(chunk, checksum);
+            chunks.push(chunk);
+          }
+        } finally {
+          stream.destroy();
+        }
+        if (size !== entry.uncompressedSize || checksum !== entry.crc32)
+          throw invalid();
+        entries.push({
+          path: clean,
+          directory,
+          content: Buffer.concat(chunks, size),
+        });
+      }
+      for (const path of seen.keys()) {
+        const parts = path.split("/");
+        for (let index = 1; index < parts.length; index++)
+          if (seen.get(parts.slice(0, index).join("/")) === false)
+            throw invalid();
+      }
+      return entries;
+    } finally {
+      archive.close();
     }
-    return entries;
   } catch (error) {
     if (error instanceof FileOperationError) throw error;
     throw invalid();

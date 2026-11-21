@@ -39,5 +39,5 @@ COPY --from=app-output --chown=node:node /app/.output ./.output
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=5s --timeout=5s --start-period=20s --retries=12 \
-    CMD curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/api/health || exit 1
+    CMD curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/ || exit 1
 CMD ["node", ".output/server/index.mjs"]

@@ -5,6 +5,7 @@
 .nitro
 .cache
 dist
+*.tsbuildinfo
 
 # Node dependencies
 node_modules
@@ -22,15 +23,6 @@ logs
 .env
 .env.*
 !.env.example
-.artifacts/
-coverage/
-test-results/
-playwright-report/
-storage/
-semgrep.sarif
-app-output.tar.gz
-app-image.tar.gz
-.secrets
 .env
 .env.*
 !.env.example
@@ -41,3 +33,10 @@ coverage
 playwright-report
 test-results
 storage
+
+# CI artifacts and local act secrets
+.artifacts/
+semgrep.sarif
+app-output.tar.gz
+app-image.tar.gz
+.secrets
