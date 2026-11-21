@@ -46,7 +46,7 @@ pnpm test:e2e:ui
 ```
 
 Unit-тесты `*.test.ts` размещай рядом с кодом модуля или в `tests/`.
-Jest запускает их в Node.js. `pnpm test` завершается успешно и при пустом наборе.
+Jest запускает их в Node.js. `pnpm test:coverage` сохраняет отчёты в `coverage/`.
 Для проверки одного модуля укажи его путь, например
 `pnpm test app/modules/drives`.
 

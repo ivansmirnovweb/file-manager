@@ -1,0 +1,22 @@
+name: Setup Node project
+description: Install locked dependencies and prepare Nuxt in a Node 24 container
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 12.3.4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+    - name: Generate disposable build configuration
+      shell: bash
+      run: |
+        echo 'DATABASE_URL=postgresql://localhost/file_manager_ci' >> "$GITHUB_ENV"
+        session_password=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+        echo "::add-mask::$session_password"
+        echo "NUXT_SESSION_PASSWORD=$session_password" >> "$GITHUB_ENV"
+        echo 'HUSKY=0' >> "$GITHUB_ENV"
+    - shell: bash
+      run: pnpm install --frozen-lockfile
