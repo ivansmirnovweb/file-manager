@@ -191,62 +191,43 @@ export const archiveFile = (
   name: string,
 ) =>
   withDriveLock(driveId, async () => {
-    const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
-    const file = entryById(index, fileId);
-    checkDestination(index, file.parentId, name);
-    const selected = descendants(index, file);
-    if (
-      selected.reduce((sum, entry) => sum + entry.size, 0) > MAX_ARCHIVE_BYTES
-    ) {
+    const driveFiles = await loadDriveFiles(ownerId, driveId);
+    const { index } = driveFiles;
+    const source = entryById(index, fileId);
+    checkDestination(index, source.parentId, name);
+
+    const selected = descendants(index, source);
+    const totalBytes = selected.reduce((sum, entry) => sum + entry.size, 0);
+    if (totalBytes > MAX_ARCHIVE_BYTES) {
       throw new FileOperationError(
         "limit_exceeded",
         "Слишком много данных для ZIP",
       );
     }
-    if (selected.length > MAX_ENTRIES)
+    if (selected.length > MAX_ENTRIES) {
       throw new FileOperationError(
         "limit_exceeded",
         "В ZIP допускается до 1000 элементов",
       );
+    }
+
     const entries: ArchiveEntry[] = [];
     for (const item of selected) {
-      const chain = ancestors(index, item.parentId);
-      const start = chain.findIndex((entry) => entry.id === file.id);
-      const path =
-        item.id === file.id
-          ? item.name
-          : [...chain.slice(start).map((entry) => entry.name), item.name].join(
-              "/",
-            );
-      entries.push({
-        path,
-        directory: item.kind === "directory",
-        content:
-          item.kind === "file"
-            ? await contentOf(ownerId, driveId, item)
-            : new Uint8Array(),
-      });
+      const path = archiveEntryPath(index, source, item);
+      const directory = item.kind === "directory";
+      const content = directory
+        ? new Uint8Array()
+        : await contentOf(ownerId, driveId, item);
+      entries.push({ path, directory, content });
     }
+
     const bytes = await createArchive(entries);
-    checkQuota(records, drive.capacity, bytes.length);
-    const id = randomUUID();
-    const blobId = await publishBlob(ownerId, driveId, bytes, drive.capacity);
-    await persistFileChange({
-      ownerId,
-      driveId,
-      insert: [
-        {
-          id,
-          driveId,
-          parentId: file.parentId,
-          name,
-          kind: "file",
-          blobId,
-          size: bytes.length,
-        },
-      ],
-      audit: buildFileAuditEvent(ownerId, drive, "file.archive", { id, name }),
-    });
+    await saveNewEntry(
+      driveFiles,
+      { parentId: source.parentId, name },
+      bytes,
+      "file.archive",
+    );
   });
 
 export const extractFile = (
@@ -259,89 +240,148 @@ export const extractFile = (
     const { drive, records, index } = await loadDriveFiles(ownerId, driveId);
     const file = entryById(index, fileId);
     checkDestination(index, file.parentId, name);
-    const entries = await extractArchive(
-      await contentOf(ownerId, driveId, file),
+
+    const bytes = await contentOf(ownerId, driveId, file);
+    const entries = await extractArchive(bytes);
+    const totalBytes = entries.reduce(
+      (sum, entry) => sum + entry.content.length,
+      0,
     );
-    checkQuota(
-      records,
+    checkQuota(records, drive.capacity, totalBytes);
+
+    const rootFolder: NewFileRecord = {
+      id: randomUUID(),
+      driveId,
+      parentId: file.parentId,
+      name,
+      kind: "directory",
+    };
+    const rootFolderDepth = ancestors(index, file.parentId).length + 1;
+    const { filesWithContent, recordsToInsert } = prepareExtractedTree(
+      entries,
+      rootFolder,
+      rootFolderDepth,
+    );
+
+    const blobIds = await publishBlobs(
+      ownerId,
+      driveId,
+      filesWithContent.map(({ content }) => content),
       drive.capacity,
-      entries.reduce((sum, entry) => sum + entry.content.length, 0),
     );
-    const rootId = randomUUID();
-    const insert: NewFileRecord[] = [
-      { id: rootId, driveId, parentId: file.parentId, name, kind: "directory" },
-    ];
-    const directories = new Map([["", rootId]]);
-    const directoryId = (path: string): string => {
-      const existing = directories.get(path);
-      if (existing) return existing;
-      const parts = path.split("/");
-      const itemName = parts.pop();
-      if (!itemName)
+    for (const [position, { record }] of filesWithContent.entries()) {
+      const blobId = blobIds[position];
+      if (!blobId) throw new Error("Missing published ZIP content");
+      record.blobId = blobId;
+    }
+
+    await persistFileChange({
+      ownerId,
+      driveId,
+      insert: recordsToInsert,
+      audit: buildFileAuditEvent(ownerId, drive, "file.extract", rootFolder),
+    });
+  });
+
+// Путь в ZIP начинается с выбранного файла или папки.
+const archiveEntryPath = (
+  index: FileIndex,
+  source: FileLocation,
+  item: FileLocation,
+) => {
+  if (item.id === source.id) return item.name;
+
+  const parents = ancestors(index, item.parentId);
+  const sourcePosition = parents.findIndex((parent) => parent.id === source.id);
+  const relativeParents = parents.slice(sourcePosition).map(({ name }) => name);
+
+  return [...relativeParents, item.name].join("/");
+};
+
+// Готовим записи для всех файлов и папок до публикации содержимого.
+const prepareExtractedTree = (
+  entries: ArchiveEntry[],
+  rootFolder: NewFileRecord,
+  rootFolderDepth: number,
+) => {
+  const { driveId, id: rootFolderId } = rootFolder;
+  const recordsToInsert = [rootFolder];
+  const filesWithContent: { record: NewFileRecord; content: Uint8Array }[] = [];
+  const directoryIdsByPath = new Map<string, string>();
+
+  // Создаём и те папки, которые в ZIP указаны только в пути файла.
+  const ensureDirectory = (segments: string[]) => {
+    let parentId = rootFolderId;
+    let path = "";
+
+    for (const name of segments) {
+      if (!name) {
         throw new FileOperationError(
           "invalid_content",
           "Некорректный путь ZIP",
         );
-      const parentId = directoryId(parts.join("/"));
-      const id = randomUUID();
-      directories.set(path, id);
-      insert.push({ id, driveId, parentId, name: itemName, kind: "directory" });
-      return id;
-    };
-    const prepared: { item: NewFileRecord; content: Uint8Array }[] = [];
-    const baseDepth = ancestors(index, file.parentId).length + 1;
-    for (const entry of entries) {
-      const parts = entry.path.split("/");
-      if (baseDepth + parts.length > MAX_DEPTH)
-        throw new FileOperationError(
-          "invalid_content",
-          "Превышена глубина папок",
-        );
-      if (entry.directory) {
-        directoryId(entry.path);
-        continue;
       }
-      const itemName = parts.pop();
-      if (!itemName)
-        throw new FileOperationError("invalid_content", "Некорректное имя ZIP");
-      const parentId = directoryId(parts.join("/"));
-      const item: NewFileRecord = {
-        id: randomUUID(),
-        driveId,
-        parentId,
-        name: itemName,
-        kind: "file",
-        size: entry.content.length,
-      };
-      insert.push(item);
-      prepared.push({ item, content: entry.content });
+
+      path = path ? `${path}/${name}` : name;
+      let directoryId = directoryIdsByPath.get(path);
+      if (!directoryId) {
+        directoryId = randomUUID();
+        directoryIdsByPath.set(path, directoryId);
+        recordsToInsert.push({
+          id: directoryId,
+          driveId,
+          parentId,
+          name,
+          kind: "directory",
+        });
+      }
+
+      parentId = directoryId;
     }
-    if (insert.length > MAX_ENTRIES + 1)
+
+    return parentId;
+  };
+
+  for (const entry of entries) {
+    const segments = entry.path.split("/");
+    if (rootFolderDepth + segments.length > MAX_DEPTH) {
       throw new FileOperationError(
-        "limit_exceeded",
-        "Слишком много элементов ZIP, включая неявные папки",
+        "invalid_content",
+        "Превышена глубина папок",
       );
-    const blobIds = await publishBlobs(
-      ownerId,
-      driveId,
-      prepared.map((entry) => entry.content),
-      drive.capacity,
-    );
-    for (const [index, entry] of prepared.entries()) {
-      const blobId = blobIds[index];
-      if (!blobId) throw new Error("Missing published ZIP content");
-      entry.item.blobId = blobId;
     }
-    await persistFileChange({
-      ownerId,
+    if (entry.directory) {
+      ensureDirectory(segments);
+      continue;
+    }
+
+    const name = segments.pop();
+    if (!name) {
+      throw new FileOperationError("invalid_content", "Некорректное имя ZIP");
+    }
+
+    const parentId = ensureDirectory(segments);
+    const record: NewFileRecord = {
+      id: randomUUID(),
       driveId,
-      insert,
-      audit: buildFileAuditEvent(ownerId, drive, "file.extract", {
-        id: rootId,
-        name,
-      }),
-    });
-  });
+      parentId,
+      name,
+      kind: "file",
+      size: entry.content.length,
+    };
+    recordsToInsert.push(record);
+    filesWithContent.push({ record, content: entry.content });
+  }
+
+  if (recordsToInsert.length > MAX_ENTRIES + 1) {
+    throw new FileOperationError(
+      "limit_exceeded",
+      "Слишком много элементов ZIP, включая неявные папки",
+    );
+  }
+
+  return { recordsToInsert, filesWithContent };
+};
 
 // Доступ к диску и дерево файлов
 
@@ -490,8 +530,8 @@ const saveNewEntry = async (
     records,
   }: Pick<Awaited<ReturnType<typeof loadDriveFiles>>, "drive" | "records">,
   { parentId, name }: Pick<NewFileRecord, "parentId" | "name">,
-  bytes: Buffer | undefined,
-  action: "file.create" | "file.upload",
+  bytes: Uint8Array | undefined,
+  action: "file.create" | "file.upload" | "file.archive",
 ) => {
   const { id: driveId, ownerId, capacity } = drive;
   const size = bytes?.length ?? 0;
