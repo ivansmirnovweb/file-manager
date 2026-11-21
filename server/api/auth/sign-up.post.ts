@@ -6,21 +6,16 @@ import {
 } from "#server/modules/auth/auth.service";
 
 export default defineEventHandler(async (event) => {
-  const data = await readValidatedBody(event, (body) =>
-    parseInput(signUpSchema, body, {
-      statusMessage: "Invalid registration data",
-    }),
+  const data = await readCredentials(
+    event,
+    signUpSchema,
+    "Invalid registration data",
   );
 
   try {
     const user = await signUpUser(data);
 
-    await replaceUserSession(event, {
-      user: {
-        id: user.id,
-        email: user.email,
-      },
-    });
+    await replaceUserSession(event, { user });
 
     setResponseStatus(event, 201);
 

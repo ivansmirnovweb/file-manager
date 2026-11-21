@@ -19,6 +19,21 @@ export default defineNuxtConfig({
     },
   },
   css: ["~/assets/css/main.css"],
+  runtimeConfig: {
+    session: {
+      maxAge: 60 * 60 * 24,
+      sessionHeader: false,
+      cookie: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+      },
+    },
+  },
+  routeRules: {
+    "/api/_auth/session": { headers: { "Cache-Control": "no-store" } },
+    "/app/**": { headers: { "Cache-Control": "no-store" } },
+  },
   nitro: {
     externals: {
       inline: [/[\\/]node_modules[\\/]nuxt[\\/]dist[\\/]/],

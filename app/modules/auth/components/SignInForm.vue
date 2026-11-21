@@ -4,12 +4,13 @@ import { signInSchema, type SignInInput } from "#shared/schemas/auth";
 import { postSignIn } from "../api";
 
 const errorMessage = ref<string | undefined>(undefined);
+const mounted = useMounted();
 const state = reactive<SignInInput>({
   email: "",
   password: "",
 });
 
-const { fetch: refreshSession } = useUserSession();
+const { loggedIn, fetch: refreshSession } = useUserSession();
 
 const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
   errorMessage.value = undefined;
@@ -17,18 +18,31 @@ const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
   try {
     await postSignIn(event.data);
     await refreshSession();
+    if (!loggedIn.value) {
+      errorMessage.value = "Не удалось загрузить сессию. Обновите страницу.";
+      return;
+    }
     await navigateTo("/app");
-  } catch {
-    errorMessage.value = "Не удалось войти. Проверь данные и попробуй снова.";
+  } catch (error) {
+    const status =
+      error instanceof Error && "status" in error ? error.status : undefined;
+    if (status === 401) {
+      errorMessage.value = "Неверная почта или пароль.";
+    } else if (status === 429) {
+      errorMessage.value = "Слишком много попыток. Попробуйте через минуту.";
+    } else {
+      errorMessage.value = "Не удалось войти. Попробуйте снова.";
+    }
   }
 };
 </script>
 
 <template>
   <UForm
-    class="space-y-4 w-85"
+    class="w-full max-w-85 space-y-4"
     :schema="signInSchema"
     :state="state"
+    :disabled="!mounted"
     @submit="onSubmit"
   >
     <UFormField label="Почта" name="email">
@@ -47,7 +61,12 @@ const onSubmit = async (event: FormSubmitEvent<SignInInput>) => {
         autocomplete="current-password"
       />
     </UFormField>
-    <UAlert v-if="errorMessage" color="error" :description="errorMessage" />
+    <UAlert
+      v-if="errorMessage"
+      role="alert"
+      color="error"
+      :description="errorMessage"
+    />
     <UButton
       class="w-full justify-center text-2xl"
       type="submit"

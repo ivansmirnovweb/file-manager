@@ -2,6 +2,7 @@
 import { postSignOut } from "../api";
 
 const { user, fetch: refreshSession } = useUserSession();
+const mounted = useMounted();
 const toast = useToast();
 
 const onSignOut = async () => {
@@ -32,6 +33,7 @@ const onSignOut = async () => {
       color="neutral"
       variant="outline"
       class="shrink-0"
+      :disabled="!mounted"
       loading-auto
       @click="onSignOut"
     >
