@@ -33,3 +33,10 @@ coverage
 playwright-report
 test-results
 storage
+
+# CI artifacts and local act secrets
+.artifacts/
+semgrep.sarif
+app-output.tar.gz
+app-image.tar.gz
+.secrets

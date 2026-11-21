@@ -2,6 +2,7 @@
 const excludeUnitTests = { exclude: ["../**/*.test.ts"] };
 
 export default defineNuxtConfig({
+  telemetry: false,
   compatibilityDate: "2025-07-15",
   devtools: { enabled: true },
   modules: ["@nuxt/ui", "@nuxt/eslint", "@vueuse/nuxt", "nuxt-auth-utils"],

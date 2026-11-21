@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,40 +14,119 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality-and-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/file_manager
-      NUXT_SESSION_PASSWORD: ci-only-session-password-at-least-32-characters
-      FILE_STORAGE_ROOT: ./storage
-
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - name: Record artifact platform
+        run: |
+          node -p "'linux/' + (process.arch === 'x64' ? 'amd64' : process.arch)" > .output/platform
+      - run: tar -czf app-output.tar.gz .output
+      - uses: actions/upload-artifact@v4
         with:
-          version: 12.3.4
+          name: app-output
+          path: app-output.tar.gz
+          if-no-files-found: error
+          retention-days: 7
 
-      - uses: actions/setup-node@v4
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          node-version: 24
-          cache: pnpm
+          name: test-coverage
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+  sast:
+    name: SAST
+    needs: test
+    runs-on: ubuntu-24.04
+    container: semgrep/semgrep:1.140.0
+    timeout-minutes: 15
+    steps:
+      - name: Install Node runtime for artifact actions
+        run: apk add --no-cache nodejs gcompat
+      - uses: actions/checkout@v4
+      - name: Scan source code
+        run: >-
+          semgrep scan --config p/default --error --strict
+          --metrics=off --disable-version-check
+          --sarif-output=semgrep.sarif app server shared
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sast-report
+          path: semgrep.sarif
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Check formatting
-        run: pnpm format:check
-
-      - name: Check types
-        run: pnpm typecheck
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Run unit tests
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
+  deploy:
+    name: Local Deploy
+    needs: sast
+    if: github.event_name == 'workflow_dispatch' && vars.LOCAL_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    container:
+      image: catthehacker/ubuntu:act-24.04
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
+    timeout-minutes: 30
+    env:
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      NUXT_SESSION_PASSWORD: ${{ secrets.NUXT_SESSION_PASSWORD }}
+      APP_PORT: ${{ vars.APP_PORT || '3000' }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require local runner and secrets
+        shell: bash
+        run: |
+          test "${ACT:-}" = "true" || { echo 'Deploy must run locally with act'; exit 1; }
+          [[ "$POSTGRES_PASSWORD" =~ ^[a-zA-Z0-9_-]{32,}$ ]] || { echo 'Use a URL-safe database password of at least 32 characters'; exit 1; }
+          test "${#NUXT_SESSION_PASSWORD}" -ge 32 || { echo 'Session password must contain at least 32 characters'; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-output
+      - run: tar -xzf app-output.tar.gz
+      - name: Read artifact platform
+        run: |
+          platform=$(cat .output/platform)
+          case "$platform" in linux/amd64|linux/arm64) ;; *) exit 1 ;; esac
+          echo "IMAGE_PLATFORM=$platform" >> "$GITHUB_ENV"
+      - name: Build images from the verified artifact
+        run: |
+          docker build --platform "$IMAGE_PLATFORM" --build-arg BUILD_SOURCE=artifact --target runtime -t "file-manager:$IMAGE_TAG" .
+          docker build --platform "$IMAGE_PLATFORM" --target migrations -t "file-manager-migrations:$IMAGE_TAG" .
+      - name: Save application image
+        run: docker save "file-manager:$IMAGE_TAG" | gzip > app-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-image
+          path: app-image.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Apply migrations and start application
+        run: |
+          docker compose -f compose.ci.yaml up -d --wait postgres
+          docker compose -f compose.ci.yaml run --rm migrate
+          docker compose -f compose.ci.yaml up -d --no-deps --wait app
+      - name: Deployment status
+        if: always()
+        run: docker compose -f compose.ci.yaml ps -a

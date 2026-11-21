@@ -1,0 +1,10 @@
+--workflows .github/workflows/ci.yml
+--artifact-server-path .artifacts
+--artifact-server-addr 127.0.0.1
+--cache-server-addr 127.0.0.1
+--cache-server-port 34568
+--cache-server-external-url http://host.docker.internal:34568
+--env-file .github/act.env
+--secret-file .github/act.env
+--container-daemon-socket -
+-P ubuntu-24.04=catthehacker/ubuntu:act-24.04
